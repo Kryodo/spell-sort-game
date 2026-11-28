@@ -1393,6 +1393,15 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 		).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	await approach.finished
 
+	var settled_pose: Vector2 = source.call("get_pose")
+	var settled_scale: float = float(source.call("get_draw_scale"))
+	var settled_mouth_local: Vector2 = source.call(
+		"get_mouth_local_for_pose",
+		settled_pose,
+		settled_scale
+	)
+	_pour_source_mouth_anchor = source.position + settled_mouth_local
+
 	source.call("trigger_slosh", 0.24)
 	target.call("trigger_slosh", 0.12)
 	if source.has_method("set_pour_outflow_active"):

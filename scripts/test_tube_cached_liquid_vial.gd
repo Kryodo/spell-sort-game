@@ -1514,7 +1514,12 @@ func _get_pouring_boundary_weight(fill_units: float) -> float:
 		return 0.0
 
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
-	if boundary_index <= 0 or boundary_index >= visible_layers:
+	if boundary_index <= 0 or boundary_index > visible_layers:
+		return 0.0
+	# The top interface remains eligible at boundary_index == visible_layers
+	# while the next colour is revealed. Without this, its area-preserving
+	# contour abruptly reverts to the resting profile at the layer handoff.
+	if boundary_index >= _visual_contents.size():
 		return 0.0
 
 	# Only actual boundaries between differently coloured groups converge.
