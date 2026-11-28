@@ -1981,13 +1981,13 @@ func _draw_active_liquid_surface_highlight(surface_data: Dictionary) -> void:
 		return
 
 	var liquid_alpha: float = float(surface_data["liquid_alpha"])
-	var highlight := Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha)
+	var highlight := Color(0.96, 1.0, 0.94, 0.40 * liquid_alpha)
 
-	# Three separated reflections: two longer glancing catches and a softer
-	# centre touch. The gaps prevent the meniscus from reading as a white ring.
-	_draw_liquid_surface_highlight_segment(front_edge, 2, 8, highlight * Color(1.0, 1.0, 1.0, 0.78), 1.05)
-	_draw_liquid_surface_highlight_segment(front_edge, 10, 14, highlight * Color(1.0, 1.0, 1.0, 0.48), 0.9)
-	_draw_liquid_surface_highlight_segment(front_edge, 16, 22, highlight, 1.1)
+	# Three separated reflections: stronger glancing catches at each side,
+	# with a softer centre touch. The gaps keep the rim from reading as an outline.
+	_draw_liquid_surface_highlight_segment(front_edge, 2, 8, highlight * Color(1.0, 1.0, 1.0, 0.92), 1.35)
+	_draw_liquid_surface_highlight_segment(front_edge, 10, 14, highlight * Color(1.0, 1.0, 1.0, 0.62), 1.15)
+	_draw_liquid_surface_highlight_segment(front_edge, 16, 22, highlight, 1.4)
 
 
 func _draw_liquid_surface_highlight_segment(
