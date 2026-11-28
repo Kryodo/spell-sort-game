@@ -735,27 +735,31 @@ func _draw_liquid(_rect: Rect2) -> void:
 		return
 
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
-	var surface_band: Dictionary = {}
+	var surface_draw_data: Dictionary = {}
 
-	# Draw a meniscus only for the colour that is currently exposed. The next
-	# layer stays a clean, continuous liquid band while hidden underneath it;
-	# its ellipse appears together with that layer's first visible surface.
+	# The ellipse is drawn first, then the active colour body is drawn over it.
+	# This lets the real liquid boundary hide the embedded half of the surface,
+	# so the exposed ellipse and body read as one continuous shape. The ellipse
+	# geometry itself is unchanged; only the connection/occlusion order differs.
 	for band_value in _cached_liquid_bands:
 		var band: Dictionary = band_value
+		if bool(band["is_surface"]) and surface_draw_data.is_empty():
+			surface_draw_data = _get_cached_liquid_surface_draw_data(band)
+			if not surface_draw_data.is_empty():
+				_draw_cached_liquid_surface_fill(surface_draw_data)
+
 		var polygon: PackedVector2Array = band["polygon"]
 		var vertex_colors: PackedColorArray = band["vertex_colors"]
 		_draw_triangulated_liquid_polygon(polygon, vertex_colors)
 
-		if bool(band["is_surface"]):
-			surface_band = band
-
-	if not surface_band.is_empty():
-		_draw_cached_liquid_surface(surface_band)
+	# Keep the original front/rear rim treatment above the body after the
+	# body has occluded the part of the ellipse that sits inside the liquid.
+	if not surface_draw_data.is_empty():
+		_draw_cached_liquid_surface_edges(surface_draw_data)
 
 	_draw_pour_outflow(rect)
 	_draw_window_bubbles(rect, visible_layers)
 	_draw_surface_bubble_activity(rect)
-
 
 func _draw_pour_outflow(rect: Rect2) -> void:
 	if (
@@ -1885,15 +1889,16 @@ func _get_liquid_surface_wave(normalized_x: float) -> float:
 	return (wave_one + wave_two) * edge_envelope
 
 
-func _draw_cached_liquid_surface(band: Dictionary) -> void:
+func _get_cached_liquid_surface_draw_data(band: Dictionary) -> Dictionary:
 	var centre: Vector2 = band["surface_center"]
 	var tangent: Vector2 = band["surface_tangent"]
 	var normal: Vector2 = band["surface_normal"]
 	var radius_x: float = float(band["surface_radius_x"])
 	var radius_y: float = float(band["surface_depth"])
 	if radius_x <= 4.0:
-		return
+		return {}
 
+	# Preserve the existing 48-point ellipse, its centre, radii and wave math.
 	var surface_polygon := PackedVector2Array()
 	var liquid_color: Color = band["fill_color"]
 	var surface_colours := PackedColorArray()
@@ -1913,7 +1918,6 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 				front_weight
 			)
 		)
-	_draw_triangulated_liquid_polygon(surface_polygon, surface_colours)
 
 	var rear_edge := PackedVector2Array()
 	var front_edge := PackedVector2Array()
@@ -1938,7 +1942,27 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 			)
 		)
 
-	var liquid_alpha: float = float(band["liquid_alpha"])
+	return {
+		"polygon": surface_polygon,
+		"colours": surface_colours,
+		"rear_edge": rear_edge,
+		"front_edge": front_edge,
+		"liquid_color": liquid_color,
+		"liquid_alpha": float(band["liquid_alpha"])
+	}
+
+
+func _draw_cached_liquid_surface_fill(surface_data: Dictionary) -> void:
+	var surface_polygon: PackedVector2Array = surface_data["polygon"]
+	var surface_colours: PackedColorArray = surface_data["colours"]
+	_draw_triangulated_liquid_polygon(surface_polygon, surface_colours)
+
+
+func _draw_cached_liquid_surface_edges(surface_data: Dictionary) -> void:
+	var rear_edge: PackedVector2Array = surface_data["rear_edge"]
+	var front_edge: PackedVector2Array = surface_data["front_edge"]
+	var liquid_color: Color = surface_data["liquid_color"]
+	var liquid_alpha: float = float(surface_data["liquid_alpha"])
 	var rear_color: Color = liquid_color.darkened(0.30)
 	rear_color.a = 0.42 * liquid_alpha
 	draw_polyline(rear_edge, rear_color, 1.1, true)
@@ -1948,10 +1972,6 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 		1.2,
 		true
 	)
-
-
-
-
 
 func _get_cached_bubble_sprite(
 	base_color: Color,
