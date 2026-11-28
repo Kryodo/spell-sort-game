@@ -735,10 +735,10 @@ func _draw_liquid(_rect: Rect2) -> void:
 		return
 
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
+	var active_surface_draw_data: Dictionary = {}
 
-	# Draw every existing ellipse, including its original rear/front rim
-	# reflections, before the liquid bodies. The bodies then mask both the
-	# surface fill and its highlights wherever the ellipse is submerged.
+	# Pre-render the complete original ellipse and its darker rear rim for
+	# every colour group. Both remain underneath the liquid bodies.
 	for band_value in _cached_liquid_bands:
 		var band: Dictionary = band_value
 		if not bool(band["is_first_piece"]):
@@ -747,16 +747,22 @@ func _draw_liquid(_rect: Rect2) -> void:
 		if surface_data.is_empty():
 			continue
 		_draw_cached_liquid_surface_fill(surface_data)
-		_draw_cached_liquid_surface_edges(surface_data)
+		_draw_cached_liquid_surface_rear_edge(surface_data)
+		if bool(band["is_surface"]) and active_surface_draw_data.is_empty():
+			active_surface_draw_data = surface_data
 
-	# Existing liquid geometry naturally hides internal ellipses and their
-	# rim reflections. As a colour drains, the next already-rendered ellipse
-	# is revealed without appearing as an unmasked white line.
+	# The liquid bodies mask submerged ellipse areas and rear-edge reflections.
 	for band_value in _cached_liquid_bands:
 		var band: Dictionary = band_value
 		var polygon: PackedVector2Array = band["polygon"]
 		var vertex_colors: PackedColorArray = band["vertex_colors"]
 		_draw_triangulated_liquid_polygon(polygon, vertex_colors)
+
+	# Restore a broken, low-intensity specular reflection only on the active
+	# front rim. Short segments retain the glassy reflection instead of making
+	# the entire ellipse read as a continuous white outline.
+	if not active_surface_draw_data.is_empty():
+		_draw_active_liquid_surface_highlight(active_surface_draw_data)
 
 	_draw_pour_outflow(rect)
 	_draw_window_bubbles(rect, visible_layers)
@@ -1960,20 +1966,44 @@ func _draw_cached_liquid_surface_fill(surface_data: Dictionary) -> void:
 	_draw_triangulated_liquid_polygon(surface_polygon, surface_colours)
 
 
-func _draw_cached_liquid_surface_edges(surface_data: Dictionary) -> void:
+func _draw_cached_liquid_surface_rear_edge(surface_data: Dictionary) -> void:
 	var rear_edge: PackedVector2Array = surface_data["rear_edge"]
-	var front_edge: PackedVector2Array = surface_data["front_edge"]
 	var liquid_color: Color = surface_data["liquid_color"]
 	var liquid_alpha: float = float(surface_data["liquid_alpha"])
 	var rear_color: Color = liquid_color.darkened(0.30)
 	rear_color.a = 0.42 * liquid_alpha
 	draw_polyline(rear_edge, rear_color, 1.1, true)
-	draw_polyline(
-		front_edge,
-		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
-		1.2,
-		true
-	)
+
+
+func _draw_active_liquid_surface_highlight(surface_data: Dictionary) -> void:
+	var front_edge: PackedVector2Array = surface_data["front_edge"]
+	if front_edge.size() < 23:
+		return
+
+	var liquid_alpha: float = float(surface_data["liquid_alpha"])
+	var highlight := Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha)
+
+	# Three separated reflections: two longer glancing catches and a softer
+	# centre touch. The gaps prevent the meniscus from reading as a white ring.
+	_draw_liquid_surface_highlight_segment(front_edge, 2, 8, highlight * Color(1.0, 1.0, 1.0, 0.78), 1.05)
+	_draw_liquid_surface_highlight_segment(front_edge, 10, 14, highlight * Color(1.0, 1.0, 1.0, 0.48), 0.9)
+	_draw_liquid_surface_highlight_segment(front_edge, 16, 22, highlight, 1.1)
+
+
+func _draw_liquid_surface_highlight_segment(
+	edge: PackedVector2Array,
+	start_index: int,
+	end_index: int,
+	color: Color,
+	width: float
+) -> void:
+	var segment := PackedVector2Array()
+	var safe_start: int = clampi(start_index, 0, edge.size() - 1)
+	var safe_end: int = clampi(end_index, safe_start, edge.size() - 1)
+	for point_index in range(safe_start, safe_end + 1):
+		segment.append(edge[point_index])
+	if segment.size() >= 2:
+		draw_polyline(segment, color, width, true)
 
 func _get_cached_bubble_sprite(
 	base_color: Color,
