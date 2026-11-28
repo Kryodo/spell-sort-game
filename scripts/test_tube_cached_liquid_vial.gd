@@ -1034,7 +1034,7 @@ func _rebuild_cached_liquid_geometry(rect: Rect2) -> void:
 	_cached_pour_wall_profile.clear()
 	if _pour_visual_weight > 0.001 and absf(_tilt) >= deg_to_rad(30.0):
 		_cached_pour_wall_profile = _build_pour_wall_profile(rect, gravity_frame)
-	var boundary_offsets: Dictionary = {}
+	var interface_cache: Dictionary = {}
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
 	var layer_index: int = 0
 
@@ -1072,10 +1072,8 @@ func _rebuild_cached_liquid_geometry(rect: Rect2) -> void:
 			var bands: Array[Dictionary] = _build_cached_liquid_band(
 				rect,
 				_cached_chamber_polygon,
-				_cached_chamber_polygon,
 				gravity_frame,
-				boundary_offsets,
-				boundary_offsets,
+				interface_cache,
 				bottom_units,
 				top_units,
 				appearance_color,
@@ -1676,23 +1674,22 @@ func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
 	return LIQUID_INTERFACE_CURVE_DEPTH
 
 
-func _get_cached_boundary_offset(
+func _get_cached_liquid_interface(
 	rect: Rect2,
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
 	fill_units: float,
-	curve_depth: float,
-	offset_cache: Dictionary
-) -> float:
+	interface_cache: Dictionary
+) -> Dictionary:
+	# A physical interface is built once and shared by both adjacent colour
+	# bands. The same boundary points also drive its meniscus treatment.
+	var key: String = "%0.6f" % [fill_units]
+	if interface_cache.has(key):
+		return interface_cache[key]
+
+	var curve_depth: float = _get_liquid_boundary_curve_depth(fill_units)
 	var pour_channel_weight: float = _get_pouring_boundary_weight(fill_units)
 	var pour_wall_clearance: float = _get_pouring_boundary_clearance(fill_units)
-	var key: String = "%0.4f|%0.3f|%0.3f" % [
-		fill_units,
-		pour_channel_weight,
-		pour_wall_clearance
-	]
-	if offset_cache.has(key):
-		return float(offset_cache[key])
 	var offset: float = _get_gravity_boundary_offset(
 		rect,
 		chamber_polygon,
@@ -1702,78 +1699,69 @@ func _get_cached_boundary_offset(
 		pour_channel_weight,
 		pour_wall_clearance
 	)
-	offset_cache[key] = offset
-	return offset
-
+	var boundary: PackedVector2Array = _build_gravity_boundary_points(
+		rect,
+		frame,
+		offset,
+		curve_depth,
+		pour_channel_weight,
+		pour_wall_clearance
+	)
+	var interface := {
+		"offset": offset,
+		"curve_depth": curve_depth,
+		"boundary": boundary,
+		"keep_below": _build_half_plane_from_boundary(
+			rect,
+			frame,
+			boundary,
+			true
+		),
+		"keep_above": _build_half_plane_from_boundary(
+			rect,
+			frame,
+			boundary,
+			false
+		)
+	}
+	interface_cache[key] = interface
+	return interface
 
 func _build_cached_liquid_band(
 	rect: Rect2,
 	chamber_polygon: PackedVector2Array,
-	bottom_boundary_polygon: PackedVector2Array,
 	frame: Dictionary,
-	top_offset_cache: Dictionary,
-	bottom_offset_cache: Dictionary,
+	interface_cache: Dictionary,
 	bottom_units: float,
 	top_units: float,
 	liquid_color: Color,
 	is_surface: bool
 ) -> Array[Dictionary]:
-	var top_curve_depth: float = _get_liquid_boundary_curve_depth(top_units)
-	var top_channel_weight: float = _get_pouring_boundary_weight(top_units)
-	var top_wall_clearance: float = _get_pouring_boundary_clearance(top_units)
-	var top_offset: float = _get_cached_boundary_offset(
+	var top_interface: Dictionary = _get_cached_liquid_interface(
 		rect,
 		chamber_polygon,
 		frame,
 		top_units,
-		top_curve_depth,
-		top_offset_cache
+		interface_cache
 	)
-	var top_boundary: PackedVector2Array = _build_gravity_boundary_points(
-		rect,
-		frame,
-		top_offset,
-		top_curve_depth,
-		top_channel_weight,
-		top_wall_clearance
-	)
-	var top_half_plane := _build_half_plane_from_boundary(
-		rect,
-		frame,
-		top_boundary,
-		true
-	)
+	var top_offset: float = float(top_interface["offset"])
+	var top_curve_depth: float = float(top_interface["curve_depth"])
+	var top_boundary: PackedVector2Array = top_interface["boundary"]
+	var top_half_plane: PackedVector2Array = top_interface["keep_below"]
 	var clipped_polygons: Array = Geometry2D.intersect_polygons(
 		chamber_polygon,
 		top_half_plane
 	)
 
 	if bottom_units > 0.0001 and not clipped_polygons.is_empty():
-		var bottom_curve_depth: float = _get_liquid_boundary_curve_depth(bottom_units)
-		var bottom_channel_weight: float = _get_pouring_boundary_weight(bottom_units)
-		var bottom_wall_clearance: float = _get_pouring_boundary_clearance(bottom_units)
-		var bottom_offset: float = _get_cached_boundary_offset(
+		var bottom_interface: Dictionary = _get_cached_liquid_interface(
 			rect,
-			bottom_boundary_polygon,
+			chamber_polygon,
 			frame,
 			bottom_units,
-			bottom_curve_depth,
-			bottom_offset_cache
+			interface_cache
 		)
-		var bottom_boundary: PackedVector2Array = _build_gravity_boundary_points(
-			rect,
-			frame,
-			bottom_offset,
-			bottom_curve_depth,
-			bottom_channel_weight,
-			bottom_wall_clearance
-		)
-		var bottom_half_plane := _build_half_plane_from_boundary(
-			rect,
-			frame,
-			bottom_boundary,
-			false
-		)
+		var bottom_half_plane: PackedVector2Array = bottom_interface["keep_above"]
 		var band_polygons: Array = []
 		for current_polygon in clipped_polygons:
 			var lower_clipped: Array = Geometry2D.intersect_polygons(
@@ -1821,6 +1809,11 @@ func _build_cached_liquid_band(
 		+ normal * (top_offset + top_curve_depth)
 	)
 	var surface_depth: float = clampf(rect.size.y * 0.032, 5.0, 10.0)
+
+	# Every interface keeps the same orientation through a colour handoff.
+	# An internal cap is drawn before the colour above it; that colour's own
+	# alpha fade reveals the pre-existing cap instead of flipping its geometry.
+	var surface_side: float = -1.0
 	var surface_cap: Dictionary = _build_cached_liquid_surface_cap(
 		rect,
 		frame,
@@ -1828,8 +1821,10 @@ func _build_cached_liquid_band(
 		surface_radius_x,
 		surface_depth,
 		top_boundary,
-		fill_color
+		fill_color,
+		surface_side
 	)
+
 	var output_bands: Array[Dictionary] = []
 	for piece_index in range(render_pieces.size()):
 		var polygon: PackedVector2Array = render_pieces[piece_index]
@@ -1874,6 +1869,7 @@ func _build_cached_liquid_band(
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
 			"surface_depth": surface_depth,
+			"surface_side": surface_side,
 			"surface_cap_polygon": piece_cap.get("polygon", PackedVector2Array()),
 			"surface_cap_colours": piece_cap.get("colours", PackedColorArray()),
 			"surface_cap_front_edge": piece_cap.get("front_edge", PackedVector2Array()),
@@ -1883,7 +1879,6 @@ func _build_cached_liquid_band(
 		})
 
 	return output_bands
-
 
 func _get_surface_tangent_range(
 	chamber_polygon: PackedVector2Array,
@@ -1945,7 +1940,8 @@ func _build_cached_liquid_surface_cap(
 	radius_x: float,
 	radius_y: float,
 	boundary: PackedVector2Array,
-	fill_color: Color
+	fill_color: Color,
+	surface_side: float
 ) -> Dictionary:
 	if radius_x <= 4.0 or boundary.size() != LIQUID_BOUNDARY_SAMPLES + 1:
 		return {}
@@ -1954,9 +1950,8 @@ func _build_cached_liquid_surface_cap(
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var tangent_centre: float = (surface_center - centre).dot(tangent)
-	var surface_centre_normal: float = (surface_center - centre).dot(normal)
 	var lower_edge := PackedVector2Array()
-	var upper_edge := PackedVector2Array()
+	var outer_edge := PackedVector2Array()
 
 	for sample_index in range(boundary.size()):
 		var tangent_distance: float = _get_pour_boundary_sample_distance(
@@ -1968,27 +1963,24 @@ func _build_cached_liquid_surface_cap(
 		if absf(normalized_x) >= 1.0:
 			continue
 
-		# This exact point is the band's clipping boundary. The cap only adds
-		# the upper half of the meniscus above it; it never redraws or bends
-		# the coloured liquid body.
-		var lower_point: Vector2 = boundary[sample_index]
-		var lower_normal: float = (lower_point - centre).dot(normal)
+		# The lower edge reuses the canonical interface point consumed by both
+		# adjacent colour polygons. The ellipse grows from that same point,
+		# rather than from an independently positioned centreline.
+		var shared_point: Vector2 = boundary[sample_index]
+		var shared_normal: float = (shared_point - centre).dot(normal)
 		var ellipse_height: float = radius_y * sqrt(
 			maxf(0.0, 1.0 - normalized_x * normalized_x)
 		)
 		var wave: float = _get_liquid_surface_wave(normalized_x) * 0.20
-		var upper_normal: float = minf(
-			surface_centre_normal - ellipse_height + wave,
-			lower_normal - 0.05
-		)
-		lower_edge.append(lower_point)
-		upper_edge.append(
+		var surface_thickness: float = maxf(0.05, ellipse_height - wave)
+		lower_edge.append(shared_point)
+		outer_edge.append(
 			centre
 			+ tangent * tangent_distance
-			+ normal * upper_normal
+			+ normal * (shared_normal + surface_side * surface_thickness)
 		)
 
-	if lower_edge.size() < 3 or upper_edge.size() != lower_edge.size():
+	if lower_edge.size() < 3 or outer_edge.size() != lower_edge.size():
 		return {}
 
 	var cap_polygon := PackedVector2Array()
@@ -1998,17 +1990,16 @@ func _build_cached_liquid_surface_cap(
 	for point_index in range(lower_edge.size()):
 		cap_polygon.append(lower_edge[point_index])
 		cap_colours.append(lower_color)
-	for point_index in range(upper_edge.size() - 1, -1, -1):
-		cap_polygon.append(upper_edge[point_index])
+	for point_index in range(outer_edge.size() - 1, -1, -1):
+		cap_polygon.append(outer_edge[point_index])
 		cap_colours.append(upper_color)
 
 	return {
 		"polygon": cap_polygon,
 		"colours": cap_colours,
 		"front_edge": lower_edge,
-		"rear_edge": upper_edge
+		"rear_edge": outer_edge
 	}
-
 
 func _draw_cached_liquid_surface(band: Dictionary) -> void:
 	# The cap is precomputed for every colour band. Its lower edge is the
