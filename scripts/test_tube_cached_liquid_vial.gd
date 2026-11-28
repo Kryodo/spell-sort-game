@@ -735,11 +735,10 @@ func _draw_liquid(_rect: Rect2) -> void:
 		return
 
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
-	var active_surface_draw_data: Dictionary = {}
 
-	# Pre-render the same full ellipse for every colour group. These are not
-	# new cap shapes: each uses the original surface centre, radii, 48 samples,
-	# and wave profile already used by the active surface.
+	# Draw every existing ellipse, including its original rear/front rim
+	# reflections, before the liquid bodies. The bodies then mask both the
+	# surface fill and its highlights wherever the ellipse is submerged.
 	for band_value in _cached_liquid_bands:
 		var band: Dictionary = band_value
 		if not bool(band["is_first_piece"]):
@@ -748,24 +747,16 @@ func _draw_liquid(_rect: Rect2) -> void:
 		if surface_data.is_empty():
 			continue
 		_draw_cached_liquid_surface_fill(surface_data)
+		_draw_cached_liquid_surface_edges(surface_data)
 
-	# Liquid bodies are drawn over the pre-rendered ellipses. Adjacent colour
-	# layers therefore hide the ellipse at their shared interface. As the
-	# upper layer fades while draining, the next layer's existing ellipse is
-	# revealed rather than being created at the handoff.
+	# Existing liquid geometry naturally hides internal ellipses and their
+	# rim reflections. As a colour drains, the next already-rendered ellipse
+	# is revealed without appearing as an unmasked white line.
 	for band_value in _cached_liquid_bands:
 		var band: Dictionary = band_value
 		var polygon: PackedVector2Array = band["polygon"]
 		var vertex_colors: PackedColorArray = band["vertex_colors"]
 		_draw_triangulated_liquid_polygon(polygon, vertex_colors)
-
-		if bool(band["is_surface"]) and active_surface_draw_data.is_empty():
-			active_surface_draw_data = _get_cached_liquid_surface_draw_data(band)
-
-	# Only the currently exposed surface receives the front/rear edge strokes.
-	# Hidden layer ellipses have no independent outlines to create seams.
-	if not active_surface_draw_data.is_empty():
-		_draw_cached_liquid_surface_edges(active_surface_draw_data)
 
 	_draw_pour_outflow(rect)
 	_draw_window_bubbles(rect, visible_layers)
