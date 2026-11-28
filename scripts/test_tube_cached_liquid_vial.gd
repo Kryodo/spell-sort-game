@@ -1786,9 +1786,15 @@ func _build_cached_liquid_band(
 	)
 	var fill_color: Color = liquid_color.lerp(liquid_color.lightened(0.12), 0.10)
 	fill_color.a *= band_alpha
-	var edge_color: Color = fill_color.darkened(0.10)
-	var bottom_color: Color = fill_color.darkened(0.045)
-	var center_color: Color = fill_color.lightened(0.18)
+
+	# Use one colour interpolation range for the body and its shared meniscus
+	# edge. This prevents a brighter cap seam from appearing at the same points.
+	var body_min_y: float = INF
+	var body_max_y: float = -INF
+	for polygon in render_pieces:
+		for point in polygon:
+			body_min_y = minf(body_min_y, point.y)
+			body_max_y = maxf(body_max_y, point.y)
 
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
@@ -1822,35 +1828,25 @@ func _build_cached_liquid_band(
 		surface_depth,
 		top_boundary,
 		fill_color,
-		surface_side
+		surface_side,
+		body_min_y,
+		body_max_y
 	)
 
 	var output_bands: Array[Dictionary] = []
 	for piece_index in range(render_pieces.size()):
 		var polygon: PackedVector2Array = render_pieces[piece_index]
-		var min_y: float = INF
-		var max_y: float = -INF
-		for point in polygon:
-			min_y = minf(min_y, point.y)
-			max_y = maxf(max_y, point.y)
-
 		var vertex_colors := PackedColorArray()
 		for point in polygon:
-			var horizontal_distance: float = absf(point.x - rect.get_center().x)
-			var horizontal_weight: float = 1.0 - clampf(
-				horizontal_distance / maxf(1.0, rect.size.x * 0.5),
-				0.0,
-				1.0
+			vertex_colors.append(
+				_get_liquid_band_vertex_color(
+					point,
+					rect,
+					body_min_y,
+					body_max_y,
+					fill_color
+				)
 			)
-			var center_weight: float = pow(horizontal_weight, 0.85) * 0.42
-			var vertical_weight: float = clampf(
-				(point.y - min_y) / maxf(1.0, max_y - min_y),
-				0.0,
-				1.0
-			)
-			var shaded_color: Color = edge_color.lerp(center_color, center_weight)
-			shaded_color = shaded_color.lerp(bottom_color, vertical_weight * 0.08)
-			vertex_colors.append(shaded_color)
 
 		var piece_cap: Dictionary = (
 			surface_cap
@@ -1879,6 +1875,36 @@ func _build_cached_liquid_band(
 		})
 
 	return output_bands
+
+
+func _get_liquid_band_vertex_color(
+	point: Vector2,
+	rect: Rect2,
+	min_y: float,
+	max_y: float,
+	fill_color: Color
+) -> Color:
+	var horizontal_distance: float = absf(point.x - rect.get_center().x)
+	var horizontal_weight: float = 1.0 - clampf(
+		horizontal_distance / maxf(1.0, rect.size.x * 0.5),
+		0.0,
+		1.0
+	)
+	var center_weight: float = pow(horizontal_weight, 0.85) * 0.42
+	var vertical_weight: float = clampf(
+		(point.y - min_y) / maxf(1.0, max_y - min_y),
+		0.0,
+		1.0
+	)
+	var shaded_color: Color = fill_color.darkened(0.10).lerp(
+		fill_color.lightened(0.18),
+		center_weight
+	)
+	shaded_color = shaded_color.lerp(
+		fill_color.darkened(0.045),
+		vertical_weight * 0.08
+	)
+	return shaded_color
 
 func _get_surface_tangent_range(
 	chamber_polygon: PackedVector2Array,
@@ -1941,7 +1967,9 @@ func _build_cached_liquid_surface_cap(
 	radius_y: float,
 	boundary: PackedVector2Array,
 	fill_color: Color,
-	surface_side: float
+	surface_side: float,
+	body_min_y: float,
+	body_max_y: float
 ) -> Dictionary:
 	if radius_x <= 4.0 or boundary.size() != LIQUID_BOUNDARY_SAMPLES + 1:
 		return {}
@@ -1985,14 +2013,21 @@ func _build_cached_liquid_surface_cap(
 
 	var cap_polygon := PackedVector2Array()
 	var cap_colours := PackedColorArray()
-	var lower_color: Color = fill_color.lightened(0.18)
-	var upper_color: Color = fill_color.darkened(0.07)
+	var outer_color: Color = fill_color.darkened(0.07)
 	for point_index in range(lower_edge.size()):
 		cap_polygon.append(lower_edge[point_index])
-		cap_colours.append(lower_color)
+		cap_colours.append(
+			_get_liquid_band_vertex_color(
+				lower_edge[point_index],
+				rect,
+				body_min_y,
+				body_max_y,
+				fill_color
+			)
+		)
 	for point_index in range(outer_edge.size() - 1, -1, -1):
 		cap_polygon.append(outer_edge[point_index])
-		cap_colours.append(upper_color)
+		cap_colours.append(outer_color)
 
 	return {
 		"polygon": cap_polygon,
