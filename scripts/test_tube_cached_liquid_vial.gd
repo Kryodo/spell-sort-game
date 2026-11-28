@@ -736,12 +736,28 @@ func _draw_liquid(_rect: Rect2) -> void:
 
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
 	var surface_band: Dictionary = {}
-	for band in _cached_liquid_bands:
+	var next_surface_band_index: int = -1
+
+	# While the current top essence pours, prepare the next colour's own
+	# elliptical meniscus underneath it. Drawing it before the active band
+	# lets the upper liquid naturally occlude it until that colour is exposed,
+	# avoiding a sudden surface-geometry pop at the layer transition.
+	if _pour_outflow_active and _cached_liquid_bands.size() > 1:
+		for band_index in range(_cached_liquid_bands.size() - 2, -1, -1):
+			if not bool(_cached_liquid_bands[band_index]["is_top_essence"]):
+				next_surface_band_index = band_index
+				break
+
+	for band_index in range(_cached_liquid_bands.size()):
+		var band: Dictionary = _cached_liquid_bands[band_index]
 		var polygon: PackedVector2Array = band["polygon"]
 		var vertex_colors: PackedColorArray = band["vertex_colors"]
 		# Both states use the complete chamber. Pouring changes shared
 		# interface geometry, not the chamber mask or the stream artwork.
 		_draw_triangulated_liquid_polygon(polygon, vertex_colors)
+
+		if band_index == next_surface_band_index:
+			_draw_cached_liquid_surface(band)
 		if bool(band["is_surface"]):
 			surface_band = band
 

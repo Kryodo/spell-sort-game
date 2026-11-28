@@ -1364,7 +1364,7 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	var target_mouth: Vector2 = target.call("get_mouth_position_in_parent")
 	# Keep the two rims visibly separated: the source mouth sits slightly
 	# above and to the outside of the receiver instead of directly overlapping it.
-	var desired_source_mouth: Vector2 = target_mouth + Vector2(-direction * 14.0, -14.0)
+	var desired_source_mouth: Vector2 = target_mouth + Vector2(-direction * 14.0, -24.0)
 	_pour_source_mouth_anchor = desired_source_mouth
 	_pour_direction = direction
 	var staging_position: Vector2 = desired_source_mouth - source.call("get_mouth_local_for_pose", pour_pose, POUR_DRAW_SCALE)
