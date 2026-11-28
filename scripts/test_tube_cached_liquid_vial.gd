@@ -736,28 +736,16 @@ func _draw_liquid(_rect: Rect2) -> void:
 
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
 	var surface_band: Dictionary = {}
-	var next_surface_band_index: int = -1
 
-	# While the current top essence pours, prepare the next colour's own
-	# elliptical meniscus underneath it. Drawing it before the active band
-	# lets the upper liquid naturally occlude it until that colour is exposed,
-	# avoiding a sudden surface-geometry pop at the layer transition.
-	if _pour_outflow_active and _cached_liquid_bands.size() > 1:
-		for band_index in range(_cached_liquid_bands.size() - 2, -1, -1):
-			if not bool(_cached_liquid_bands[band_index]["is_top_essence"]):
-				next_surface_band_index = band_index
-				break
-
-	for band_index in range(_cached_liquid_bands.size()):
-		var band: Dictionary = _cached_liquid_bands[band_index]
+	# Draw a meniscus only for the colour that is currently exposed. The next
+	# layer stays a clean, continuous liquid band while hidden underneath it;
+	# its ellipse appears together with that layer's first visible surface.
+	for band_value in _cached_liquid_bands:
+		var band: Dictionary = band_value
 		var polygon: PackedVector2Array = band["polygon"]
 		var vertex_colors: PackedColorArray = band["vertex_colors"]
-		# Both states use the complete chamber. Pouring changes shared
-		# interface geometry, not the chamber mask or the stream artwork.
 		_draw_triangulated_liquid_polygon(polygon, vertex_colors)
 
-		if band_index == next_surface_band_index:
-			_draw_cached_liquid_surface(band)
 		if bool(band["is_surface"]):
 			surface_band = band
 
@@ -1509,21 +1497,28 @@ func _get_pouring_boundary_weight(fill_units: float) -> float:
 	if _pour_visual_weight <= 0.001 or absf(_tilt) < deg_to_rad(30.0):
 		return 0.0
 
-	var boundary_index: int = roundi(fill_units)
-	if absf(fill_units - float(boundary_index)) > 0.001:
+	# Internal interfaces retain their fixed integer boundary. Once that same
+	# interface becomes the exposed surface, follow the live fill level but
+	# keep its boundary index stable until the next colour is revealed.
+	var is_exposed_surface: bool = absf(fill_units - _liquid_level) <= 0.001
+	var boundary_index: int = ceili(fill_units) if is_exposed_surface else roundi(fill_units)
+	if (
+		not is_exposed_surface
+		and absf(fill_units - float(boundary_index)) > 0.001
+	):
 		return 0.0
 
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
-	if boundary_index <= 0 or boundary_index > visible_layers:
+	if boundary_index <= 0 or boundary_index >= _visual_contents.size():
 		return 0.0
-	# The top interface remains eligible at boundary_index == visible_layers
-	# while the next colour is revealed. Without this, its area-preserving
-	# contour abruptly reverts to the resting profile at the layer handoff.
-	if boundary_index >= _visual_contents.size():
+	if boundary_index > visible_layers:
+		return 0.0
+	# An internal boundary stops being internal at the layer handoff. The
+	# exposed-surface case above keeps it shaped continuously on the new top.
+	if not is_exposed_surface and boundary_index >= visible_layers:
 		return 0.0
 
-	# Only actual boundaries between differently coloured groups converge.
-	# Matching neighbouring essences have already been merged into one band.
+	# Only real boundaries between differently coloured groups converge.
 	var lower_color: Color = _palette.get(
 		String(_visual_contents[boundary_index - 1]),
 		Color(0.45, 0.78, 0.75, 1.0)
@@ -1544,9 +1539,10 @@ func _get_pouring_boundary_weight(fill_units: float) -> float:
 
 
 func _get_pouring_boundary_clearance(fill_units: float) -> float:
-	var boundary_index: int = roundi(fill_units)
+	var is_exposed_surface: bool = absf(fill_units - _liquid_level) <= 0.001
+	var boundary_index: int = ceili(fill_units) if is_exposed_surface else roundi(fill_units)
 	if (
-		absf(fill_units - float(boundary_index)) > 0.001
+		(not is_exposed_surface and absf(fill_units - float(boundary_index)) > 0.001)
 		or _get_pouring_boundary_weight(fill_units) <= 0.001
 	):
 		return 0.0
