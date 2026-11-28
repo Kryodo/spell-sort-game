@@ -735,27 +735,37 @@ func _draw_liquid(_rect: Rect2) -> void:
 		return
 
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
-	var surface_draw_data: Dictionary = {}
+	var active_surface_draw_data: Dictionary = {}
 
-	# The ellipse is drawn first, then the active colour body is drawn over it.
-	# This lets the real liquid boundary hide the embedded half of the surface,
-	# so the exposed ellipse and body read as one continuous shape. The ellipse
-	# geometry itself is unchanged; only the connection/occlusion order differs.
+	# Pre-render the same full ellipse for every colour group. These are not
+	# new cap shapes: each uses the original surface centre, radii, 48 samples,
+	# and wave profile already used by the active surface.
 	for band_value in _cached_liquid_bands:
 		var band: Dictionary = band_value
-		if bool(band["is_surface"]) and surface_draw_data.is_empty():
-			surface_draw_data = _get_cached_liquid_surface_draw_data(band)
-			if not surface_draw_data.is_empty():
-				_draw_cached_liquid_surface_fill(surface_draw_data)
+		if not bool(band["is_first_piece"]):
+			continue
+		var surface_data: Dictionary = _get_cached_liquid_surface_draw_data(band)
+		if surface_data.is_empty():
+			continue
+		_draw_cached_liquid_surface_fill(surface_data)
 
+	# Liquid bodies are drawn over the pre-rendered ellipses. Adjacent colour
+	# layers therefore hide the ellipse at their shared interface. As the
+	# upper layer fades while draining, the next layer's existing ellipse is
+	# revealed rather than being created at the handoff.
+	for band_value in _cached_liquid_bands:
+		var band: Dictionary = band_value
 		var polygon: PackedVector2Array = band["polygon"]
 		var vertex_colors: PackedColorArray = band["vertex_colors"]
 		_draw_triangulated_liquid_polygon(polygon, vertex_colors)
 
-	# Keep the original front/rear rim treatment above the body after the
-	# body has occluded the part of the ellipse that sits inside the liquid.
-	if not surface_draw_data.is_empty():
-		_draw_cached_liquid_surface_edges(surface_draw_data)
+		if bool(band["is_surface"]) and active_surface_draw_data.is_empty():
+			active_surface_draw_data = _get_cached_liquid_surface_draw_data(band)
+
+	# Only the currently exposed surface receives the front/rear edge strokes.
+	# Hidden layer ellipses have no independent outlines to create seams.
+	if not active_surface_draw_data.is_empty():
+		_draw_cached_liquid_surface_edges(active_surface_draw_data)
 
 	_draw_pour_outflow(rect)
 	_draw_window_bubbles(rect, visible_layers)
@@ -1830,6 +1840,7 @@ func _build_cached_liquid_band(
 			"surface_curve_depth": top_curve_depth,
 			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
 			"is_surface": is_surface and piece_index == 0,
+			"is_first_piece": piece_index == 0,
 			"is_top_essence": is_surface
 		})
 
