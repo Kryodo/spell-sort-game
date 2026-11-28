@@ -2,6 +2,13 @@ extends "res://scripts/sorting_direction_prototype.gd"
 
 const AssetFantasyBottleScript = preload("res://scripts/asset_fantasy_alchemy_bottle.gd")
 const DEBUG_BARE_POUR_STREAM := false
+const POUR_DRAW_SCALE := 0.82
+const POUR_POSE_LIFT := 24.0
+const POUR_FULL_LEVEL := 4.0
+const POUR_LOW_LEVEL := 1.0
+const POUR_FULL_ANGLE_DEGREES := 77.0
+const POUR_LOW_ANGLE_DEGREES := 95.0
+const POUR_BOTTLE_DIP_PIXELS := 7.0
 const TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
 
 
@@ -589,6 +596,8 @@ var _pour_amount: int = 0
 var _pour_progress: float = 0.0
 var _pour_color: Color = Color.WHITE
 var _pour_stream_active: bool = false
+var _pour_source_mouth_anchor: Vector2 = Vector2.ZERO
+var _pour_direction: float = 1.0
 
 var _stream_glow: Polygon2D
 var _stream_shape: Polygon2D
@@ -1292,6 +1301,21 @@ func _return_dragged_vial(source_index: int, message: String, keep_tool_selectio
 	_set_status(message)
 
 
+func _get_pour_angle_degrees_for_level(liquid_level: float) -> float:
+	# A fuller vial needs less rotation. As each colour layer is exposed,
+	# the bottle progressively tips farther to bring that lower layer to the lip.
+	var normalized_fill: float = clampf(
+		(liquid_level - POUR_LOW_LEVEL) / (POUR_FULL_LEVEL - POUR_LOW_LEVEL),
+		0.0,
+		1.0
+	)
+	return lerpf(
+		POUR_LOW_ANGLE_DEGREES,
+		POUR_FULL_ANGLE_DEGREES,
+		normalized_fill
+	)
+
+
 func _perform_pour(source_index: int, target_index: int) -> void:
 	var details: Dictionary = _get_transfer_details(source_index, target_index)
 	if details.is_empty():
@@ -1332,12 +1356,17 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	if is_zero_approx(direction):
 		direction = 1.0
 
-	var pour_pose := Vector2(24.0, deg_to_rad(77.0) * direction)
-	const POUR_DRAW_SCALE := 0.82
+	var initial_pour_angle: float = _get_pour_angle_degrees_for_level(_pour_source_start)
+	var pour_pose := Vector2(
+		POUR_POSE_LIFT,
+		deg_to_rad(initial_pour_angle) * direction
+	)
 	var target_mouth: Vector2 = target.call("get_mouth_position_in_parent")
 	# Keep the two rims visibly separated: the source mouth sits slightly
 	# above and to the outside of the receiver instead of directly overlapping it.
 	var desired_source_mouth: Vector2 = target_mouth + Vector2(-direction * 14.0, -14.0)
+	_pour_source_mouth_anchor = desired_source_mouth
+	_pour_direction = direction
 	var staging_position: Vector2 = desired_source_mouth - source.call("get_mouth_local_for_pose", pour_pose, POUR_DRAW_SCALE)
 	var target_original_z: int = target.z_index
 	# Keep the receiver above the moving stream while the source pours.
@@ -1402,9 +1431,15 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 		drop.visible = false
 	_splash_ring.visible = false
 
+	var final_source_level: float = maxf(POUR_LOW_LEVEL, _pour_source_start - float(_pour_amount))
+	var final_pour_angle: float = _get_pour_angle_degrees_for_level(final_source_level)
+	var final_pour_pose := Vector2(
+		POUR_POSE_LIFT,
+		deg_to_rad(final_pour_angle) * _pour_direction
+	)
 	var return_tween := create_tween().set_parallel(true)
 	return_tween.tween_property(source, "position", slot_positions[source_index], 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	return_tween.tween_method(Callable(source, "set_pose"), pour_pose, Vector2.ZERO, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	return_tween.tween_method(Callable(source, "set_pose"), final_pour_pose, Vector2.ZERO, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	return_tween.tween_method(Callable(source, "set_draw_scale"), POUR_DRAW_SCALE, 1.0, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	if source.has_method("get_pouring_visual_weight") and source.has_method("set_pouring_visual_weight"):
 		return_tween.tween_method(
@@ -1455,10 +1490,43 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 
 
 func _set_pour_progress(progress: float) -> void:
-	_pour_progress = progress
-	var source_level: float = lerpf(_pour_source_start, _pour_source_start - float(_pour_amount), progress)
-	var target_level: float = lerpf(_pour_target_start, _pour_target_start + float(_pour_amount), progress)
-	bottle_nodes[_pour_source].call("set_preview", _pour_source_preview, source_level)
+	_pour_progress = clampf(progress, 0.0, 1.0)
+	var source_level: float = lerpf(
+		_pour_source_start,
+		_pour_source_start - float(_pour_amount),
+		_pour_progress
+	)
+	var target_level: float = lerpf(
+		_pour_target_start,
+		_pour_target_start + float(_pour_amount),
+		_pour_progress
+	)
+	var source: Control = bottle_nodes[_pour_source]
+
+	# The bottle angle follows the current fill level, so the newly exposed
+	# lower colour gets a progressively steeper pour instead of reusing one pose.
+	var angle_degrees: float = _get_pour_angle_degrees_for_level(
+		maxf(POUR_LOW_LEVEL, source_level)
+	)
+	var source_pose := Vector2(
+		POUR_POSE_LIFT,
+		deg_to_rad(angle_degrees) * _pour_direction
+	)
+	source.call("set_pose", source_pose)
+
+	# Keep the mouth aligned as the bottle rotates. A small sinusoidal dip
+	# and recovery adds the hand-guided cocktail-pour movement.
+	var current_pose: Vector2 = source.call("get_pose")
+	var current_scale: float = float(source.call("get_draw_scale"))
+	var mouth_local: Vector2 = source.call(
+		"get_mouth_local_for_pose",
+		current_pose,
+		current_scale
+	)
+	var bottle_dip: float = sin(PI * _pour_progress) * POUR_BOTTLE_DIP_PIXELS
+	source.position = _pour_source_mouth_anchor - mouth_local + Vector2(0.0, bottle_dip)
+
+	source.call("set_preview", _pour_source_preview, source_level)
 	bottle_nodes[_pour_target].call("set_preview", _pour_target_preview, target_level)
 	_update_stream()
 
