@@ -205,10 +205,6 @@ func _ready() -> void:
 	_artwork_transform.add_child(_artwork_layer)
 	_artwork_layer.configure(self)
 
-	_base_refraction_layer = BaseRefractionLayer.new()
-	_base_refraction_layer.name = "EmptyBottleBaseRefraction"
-	_artwork_transform.add_child(_base_refraction_layer)
-	_base_refraction_layer.configure(self, BASE_REFRACTION_ART)
 
 	if not resized.is_connected(_on_vial_resized):
 		resized.connect(_on_vial_resized)
