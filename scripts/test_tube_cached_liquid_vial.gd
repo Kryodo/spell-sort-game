@@ -25,16 +25,16 @@ const PROFILE_SAMPLES := 160
 const PROFILE_SMOOTH_RADIUS := 14
 const REFLECTION_BRIDGE_RATIO := 0.035
 const CENTRE_SEED_SEARCH_RATIO := 0.12
-const LIQUID_SURFACE_SAMPLES := 96
+const LIQUID_SURFACE_SAMPLES := 48
 const LIQUID_SIDE_SAMPLES := 32
-const LIQUID_GLASS_CLEARANCE_PIXELS := 6.2
+const LIQUID_GLASS_CLEARANCE_PIXELS := 4.2
 const LIQUID_LAYER_REVEAL_MIN_AMOUNT := 0.04
 const LIQUID_APPEARANCE_FADE_LEVEL := 0.12
 const LIQUID_MIN_BAND_HEIGHT := 0.05
 const LIQUID_BAND_FADE_HEIGHT := 1.5
-const LIQUID_BOUNDARY_SAMPLES := 192
-const LIQUID_CHAMBER_SIDE_SAMPLES := 224
-const LIQUID_FLOOR_SAMPLES := 64
+const LIQUID_BOUNDARY_SAMPLES := 96
+const LIQUID_CHAMBER_SIDE_SAMPLES := 112
+const LIQUID_FLOOR_SAMPLES := 32
 const LIQUID_FLOOR_DEPTH_RATIO := 0.021
 const LIQUID_INTERFACE_CURVE_DEPTH := 1.8
 # Optional experimental outlet-boundary taper (reference only).
@@ -130,6 +130,30 @@ class VialArtworkLayer extends Control:
 		draw_texture_rect(art, rect, false, Color.WHITE)
 
 
+# The custom bottle's far-base Fresnel is a separate, liquid-aware pass.
+# It remains part of this copied renderer, not the live main-scene script.
+class BaseRefractionLayer extends Control:
+	var _bottle: Control
+	var _art: Texture2D
+
+	func configure(bottle: Control, art: Texture2D) -> void:
+		_bottle = bottle
+		_art = art
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = 1
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		queue_redraw()
+
+	func _draw() -> void:
+		if not is_instance_valid(_bottle) or _art == null:
+			return
+		if float(_bottle.get("_liquid_level")) > 0.001:
+			return
+		if not bool(_bottle.get("_pour_refraction_visible")):
+			return
+		draw_texture_rect(_art, Rect2(Vector2.ZERO, size), false, Color.WHITE)
+
+
 static var _texture_analysis_cache: Dictionary = {}
 static var _bubble_sprite_cache: Dictionary = {}
 
@@ -142,6 +166,8 @@ var _mouth_width_ratio: float = 0.15
 var _front_mouth_lip_overlay: FrontMouthLipOverlay
 var _artwork_transform: Control
 var _artwork_layer: VialArtworkLayer
+var _base_refraction_layer: BaseRefractionLayer
+var _pour_refraction_visible: bool = true
 
 # Stable liquid body geometry is cached per vial and rebuilt only when its
 # contents, fill preview, artwork profile or control size changes.
@@ -152,6 +178,8 @@ var _cached_chamber_polygon := PackedVector2Array()
 var _cached_pour_wall_profile := PackedVector2Array()
 var _cached_liquid_floor_depth: float = 0.0
 var _cached_liquid_tilt: float = 999.0
+var _pour_outflow_active: bool = false
+var _pour_outflow_color: Color = Color.WHITE
 var _pour_visual_weight: float = 0.0
 var _liquid_level_is_draining: bool = false
 
@@ -176,6 +204,11 @@ func _ready() -> void:
 	_artwork_layer.size = size
 	_artwork_transform.add_child(_artwork_layer)
 	_artwork_layer.configure(self)
+
+	_base_refraction_layer = BaseRefractionLayer.new()
+	_base_refraction_layer.name = "EmptyBottleBaseRefraction"
+	_artwork_transform.add_child(_base_refraction_layer)
+	_base_refraction_layer.configure(self, BASE_REFRACTION_ART)
 
 	if not resized.is_connected(_on_vial_resized):
 		resized.connect(_on_vial_resized)
@@ -204,6 +237,8 @@ func _on_vial_resized() -> void:
 	_invalidate_liquid_geometry()
 	if is_instance_valid(_artwork_layer):
 		_artwork_layer.queue_redraw()
+	if is_instance_valid(_base_refraction_layer):
+		_base_refraction_layer.queue_redraw()
 
 
 func _invalidate_liquid_geometry() -> void:
@@ -221,6 +256,8 @@ func set_contents(contents: Array) -> void:
 	_liquid_level_is_draining = false
 	super.set_contents(contents)
 	_invalidate_liquid_geometry()
+	if is_instance_valid(_base_refraction_layer):
+		_base_refraction_layer.queue_redraw()
 
 
 func set_preview(contents: Array, level: float) -> void:
@@ -229,6 +266,8 @@ func set_preview(contents: Array, level: float) -> void:
 		_liquid_level_is_draining = next_level < _liquid_level
 	super.set_preview(contents, next_level)
 	_invalidate_liquid_geometry()
+	if is_instance_valid(_base_refraction_layer):
+		_base_refraction_layer.queue_redraw()
 
 
 func _process(delta: float) -> void:
@@ -244,6 +283,13 @@ func set_front_mouth_lip_active(active: bool) -> void:
 	_front_mouth_lip_overlay.visible = active
 	_front_mouth_lip_overlay.queue_redraw()
 
+
+func set_pour_refraction_visible(visible: bool) -> void:
+	if _pour_refraction_visible == visible:
+		return
+	_pour_refraction_visible = visible
+	if is_instance_valid(_base_refraction_layer):
+		_base_refraction_layer.queue_redraw()
 
 
 func get_pouring_visual_weight() -> float:
@@ -644,6 +690,11 @@ func get_mouth_hit_radius() -> Vector2:
 	)
 
 
+func set_pour_outflow_active(active: bool, color: Color = Color.WHITE) -> void:
+	_pour_outflow_active = active
+	_pour_outflow_color = color
+	queue_redraw()
+
 
 func _get_pour_outlet_local(rect: Rect2) -> Vector2:
 	var mouth_bounds: Vector2 = _window_bounds_at(_mouth_y_ratio)
@@ -749,9 +800,160 @@ func _draw_liquid(_rect: Rect2) -> void:
 	if not surface_band.is_empty():
 		_draw_cached_liquid_surface(surface_band)
 
+	_draw_pour_outflow(rect)
 	_draw_window_bubbles(rect, visible_layers)
 	_draw_surface_bubble_activity(rect)
 
+
+func _draw_pour_outflow(rect: Rect2) -> void:
+	if (
+		not _pour_outflow_active
+		or absf(_tilt) < 0.55
+		or _cached_liquid_bands.is_empty()
+		or _cached_chamber_polygon.is_empty()
+	):
+		return
+
+	var top_band_index: int = _cached_liquid_bands.size() - 1
+	var top_band: Dictionary = _cached_liquid_bands[top_band_index]
+	var centre: Vector2 = top_band["surface_center"]
+	var tangent: Vector2 = top_band["surface_tangent"]
+	var normal: Vector2 = top_band["surface_normal"]
+	var surface_offset: float = float(top_band["surface_boundary_offset"])
+	var curve_depth: float = float(top_band["surface_curve_depth"])
+	var gravity_frame: Dictionary = _get_liquid_gravity_frame(rect, _tilt)
+	var tangent_span: float = float(gravity_frame["tangent_span"])
+	var outlet: Vector2 = _get_pour_outlet_local(rect)
+
+	var outlet_distance: float = (outlet - rect.get_center()).dot(tangent)
+	var surface_radius: float = float(top_band["surface_radius_x"])
+	var surface_mid_distance: float = (centre - rect.get_center()).dot(tangent)
+	outlet_distance = clampf(
+		outlet_distance,
+		surface_mid_distance - surface_radius * 0.96,
+		surface_mid_distance + surface_radius * 0.96
+	)
+	var normalized_distance: float = outlet_distance / maxf(1.0, tangent_span)
+	var interface_curve: float = curve_depth * maxf(
+		0.0,
+		1.0 - normalized_distance * normalized_distance
+	)
+	var surface_wave: float = _get_liquid_surface_wave(normalized_distance) * 0.16
+	var surface_point: Vector2 = (
+		rect.get_center()
+		+ tangent * outlet_distance
+		+ normal * (surface_offset + interface_curve + surface_wave)
+	)
+
+	var flow_delta: Vector2 = outlet - surface_point
+	if flow_delta.length() < 1.4:
+		return
+
+	var flow_direction: Vector2 = flow_delta.normalized()
+	var flow_side := Vector2(-flow_direction.y, flow_direction.x)
+	var centreline := PackedVector2Array()
+	var left_edge := PackedVector2Array()
+	var right_edge := PackedVector2Array()
+	const FLOW_SAMPLES := 24
+
+	for sample_index in range(FLOW_SAMPLES):
+		var t: float = float(sample_index) / float(FLOW_SAMPLES - 1)
+		var eased_t: float = smoothstep(0.0, 1.0, t)
+		var lateral_motion: float = (
+			sin(PI * t) * (0.55 + _surface_activity * 0.55)
+			+ sin(_wave_time * 2.2 + t * 5.4) * sin(PI * t) * 0.28
+		)
+		var point: Vector2 = (
+			surface_point.lerp(outlet, eased_t)
+			+ flow_side * lateral_motion
+		)
+		centreline.append(point)
+		var half_width: float = lerpf(1.7, 2.4, t)
+		left_edge.append(point + flow_side * half_width)
+		right_edge.append(point - flow_side * half_width)
+
+	var flow_polygon := PackedVector2Array()
+	for point in left_edge:
+		flow_polygon.append(point)
+	for index in range(right_edge.size() - 1, -1, -1):
+		flow_polygon.append(right_edge[index])
+
+	# The connector can occupy the top essence and the empty neck above it,
+	# but it must never be painted across any lower essence layer.
+	var clipped_flow: Array = _clip_pour_shape_to_top_essence(
+		flow_polygon,
+		top_band_index
+	)
+	var flow_color: Color = _pour_outflow_color.lerp(
+		_pour_outflow_color.lightened(0.15),
+		0.12
+	)
+	for flow_piece in clipped_flow:
+		var piece: PackedVector2Array = _sanitize_liquid_polygon(flow_piece)
+		_draw_triangulated_solid_liquid_polygon(piece, flow_color)
+
+	# Keep the internal glint inside the exact same unobstructed corridor.
+	var glint_left := PackedVector2Array()
+	var glint_right := PackedVector2Array()
+	for sample_index in range(3, FLOW_SAMPLES - 3):
+		var glint_point: Vector2 = centreline[sample_index] + normal * 0.85
+		glint_left.append(glint_point + flow_side * 0.48)
+		glint_right.append(glint_point - flow_side * 0.48)
+	var glint_polygon := PackedVector2Array()
+	for point in glint_left:
+		glint_polygon.append(point)
+	for index in range(glint_right.size() - 1, -1, -1):
+		glint_polygon.append(glint_right[index])
+	var clipped_glint: Array = _clip_pour_shape_to_top_essence(
+		glint_polygon,
+		top_band_index
+	)
+	for glint_piece in clipped_glint:
+		var piece: PackedVector2Array = _sanitize_liquid_polygon(glint_piece)
+		_draw_triangulated_solid_liquid_polygon(piece, Color(1.0, 1.0, 1.0, 0.13))
+
+
+func _clip_pour_shape_to_top_essence(
+	pour_polygon: PackedVector2Array,
+	top_band_index: int
+) -> Array:
+	# First keep the ribbon inside the bottle, including the narrow neck.
+	var remaining_pieces: Array = Geometry2D.intersect_polygons(
+		pour_polygon,
+		_cached_chamber_polygon
+	)
+	if remaining_pieces.is_empty():
+		return remaining_pieces
+
+	# The active essence is one continuous partition band. Subtract only
+	# lower colour regions; the top colour keeps its widened outlet corridor.
+	var first_top_essence_piece: int = top_band_index
+	while first_top_essence_piece > 0:
+		var previous_band: Dictionary = _cached_liquid_bands[first_top_essence_piece - 1]
+		if bool(previous_band["is_top_essence"]):
+			first_top_essence_piece -= 1
+		else:
+			break
+
+	for lower_index in range(first_top_essence_piece):
+		var lower_band: Dictionary = _cached_liquid_bands[lower_index]
+		var lower_polygon: PackedVector2Array = lower_band["polygon"]
+		var unobstructed_pieces: Array = []
+		for current_piece_value in remaining_pieces:
+			var current_piece: PackedVector2Array = current_piece_value
+			var outside_lower_band: Array = Geometry2D.clip_polygons(
+				current_piece,
+				lower_polygon
+			)
+			for outside_piece_value in outside_lower_band:
+				var outside_piece: PackedVector2Array = outside_piece_value
+				if outside_piece.size() >= 3:
+					unobstructed_pieces.append(outside_piece)
+		remaining_pieces = unobstructed_pieces
+		if remaining_pieces.is_empty():
+			break
+
+	return remaining_pieces
 
 func _draw_surface_bubble_activity(rect: Rect2) -> void:
 	var visible_layers: int = _get_visible_liquid_layer_count()
@@ -2071,11 +2273,9 @@ func _draw_window_bubbles(rect: Rect2, visible_layers: int) -> void:
 
 
 
-func _draw_glass_back(rect: Rect2) -> void:
-	# Keep the far-base Fresnel reflection permanently beneath the live liquid.
-	# Filled liquid naturally occludes it; the reflection never needs a
-	# separate empty-bottle visibility toggle.
-	draw_texture_rect(BASE_REFRACTION_ART, rect, false, Color.WHITE)
+func _draw_glass_back(_rect: Rect2) -> void:
+	# The complete SVG illustration is drawn once, above the live liquid.
+	pass
 
 
 func _draw_glass_overlay() -> void:
