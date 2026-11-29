@@ -38,8 +38,12 @@ const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 const LIQUID_FLOOR_SAMPLES := 32
 const LIQUID_FLOOR_DEPTH_RATIO := 0.021
 const LIQUID_INTERFACE_CURVE_DEPTH := 1.8
-# Keep the experimental outlet taper available for A/B comparison.
-# Set this to true to restore lower-layer convergence toward the mouth.
+# Optional experimental outlet-boundary taper (reference only).
+# It nudges internal colour interfaces toward the lower inner wall near the
+# mouth while pouring. The current layer-aware bottle tilt already gives each
+# colour access to the outlet, so this extra geometry deformation stays off.
+# Keep its implementation and tuning constants for future pour concepts or
+# A/B comparisons; set this to true to re-enable the taper.
 const ENABLE_POUR_BOUNDARY_TAPER := false
 const POUR_CHANNEL_SHOULDER_START := 0.56
 const POUR_WALL_CLEARANCE_BASE := 0.85
