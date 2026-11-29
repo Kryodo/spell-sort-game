@@ -737,9 +737,14 @@ func _draw_liquid(_rect: Rect2) -> void:
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
 	var surface_band: Dictionary = {}
 
-	# Draw a meniscus only for the colour that is currently exposed. The next
-	# layer stays a clean, continuous liquid band while hidden underneath it;
-	# its ellipse appears together with that layer's first visible surface.
+	# Put every layer's existing ellipse behind the liquid partition. The
+	# adjacent colour bodies then cover the hidden interfaces naturally.
+	for band_value in _cached_liquid_bands:
+		var band: Dictionary = band_value
+		if bool(band["is_layer_surface"]):
+			_draw_cached_liquid_surface(band)
+
+	# Composite the colour bodies from bottom to top over those hidden surfaces.
 	for band_value in _cached_liquid_bands:
 		var band: Dictionary = band_value
 		var polygon: PackedVector2Array = band["polygon"]
@@ -749,6 +754,7 @@ func _draw_liquid(_rect: Rect2) -> void:
 		if bool(band["is_surface"]):
 			surface_band = band
 
+	# Only the currently exposed liquid ellipse is drawn in front of the bodies.
 	if not surface_band.is_empty():
 		_draw_cached_liquid_surface(surface_band)
 
@@ -1825,6 +1831,7 @@ func _build_cached_liquid_band(
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
 			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
+			"is_layer_surface": piece_index == 0,
 			"is_surface": is_surface and piece_index == 0,
 			"is_top_essence": is_surface
 		})
