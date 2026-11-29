@@ -1912,6 +1912,7 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 
 	var surface_polygon := PackedVector2Array()
 	var liquid_color: Color = band["fill_color"]
+	var surface_color: Color = liquid_color.lightened(0.06)
 	var surface_colours := PackedColorArray()
 	for sample_index in range(LIQUID_SURFACE_SAMPLES):
 		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
@@ -1924,8 +1925,8 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 		)
 		var front_weight: float = 0.5 + 0.5 * sin(angle)
 		surface_colours.append(
-			liquid_color.darkened(0.07).lerp(
-				liquid_color.lightened(0.18),
+			surface_color.darkened(0.07).lerp(
+				surface_color.lightened(0.18),
 				front_weight
 			)
 		)
