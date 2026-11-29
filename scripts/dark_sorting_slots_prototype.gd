@@ -6,8 +6,8 @@ const POUR_DRAW_SCALE := 0.82
 const POUR_POSE_LIFT := 24.0
 const POUR_FULL_LEVEL := 4.0
 const POUR_LOW_LEVEL := 1.0
-const POUR_FULL_ANGLE_DEGREES := 77.0
-const POUR_LOW_ANGLE_DEGREES := 95.0
+const POUR_FULL_ANGLE_DEGREES := 80.0
+const POUR_LOW_ANGLE_DEGREES := 98.0
 const POUR_BOTTLE_DIP_PIXELS := 7.0
 const TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
 
@@ -1404,12 +1404,8 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 
 	source.call("trigger_slosh", 0.24)
 	target.call("trigger_slosh", 0.12)
-	if source.has_method("set_pour_outflow_active"):
-		source.call("set_pour_outflow_active", true, _pour_color)
 	_set_status("Pouring %s essence..." % essence.capitalize())
 
-	# Hide the receiver's far-base refraction while moving liquid is visible.
-	target.call("set_pour_refraction_visible", false)
 	_pour_stream_active = true
 	_stream_shape.color = Color(_pour_color.r, _pour_color.g, _pour_color.b, 1.0)
 	_stream_shape.visible = true
@@ -1426,10 +1422,6 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	await pour_tween.finished
 
 	_pour_stream_active = false
-	if source.has_method("set_pour_outflow_active"):
-		source.call("set_pour_outflow_active", false)
-	# Restore the optical reflection after the incoming stream has stopped.
-	target.call("set_pour_refraction_visible", true)
 	target.call("set_front_mouth_lip_active", false)
 	target.z_index = target_original_z
 	_stream_shape.visible = false
