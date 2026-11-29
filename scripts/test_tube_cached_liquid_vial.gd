@@ -38,6 +38,9 @@ const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 const LIQUID_FLOOR_SAMPLES := 32
 const LIQUID_FLOOR_DEPTH_RATIO := 0.021
 const LIQUID_INTERFACE_CURVE_DEPTH := 1.8
+# Keep the experimental outlet taper available for A/B comparison.
+# Set this to true to restore lower-layer convergence toward the mouth.
+const ENABLE_POUR_BOUNDARY_TAPER := false
 const POUR_CHANNEL_SHOULDER_START := 0.56
 const POUR_WALL_CLEARANCE_BASE := 0.85
 const POUR_WALL_CLEARANCE_STEP := 0.75
@@ -1049,7 +1052,11 @@ func _rebuild_cached_liquid_geometry(rect: Rect2) -> void:
 	_cached_liquid_rect = rect
 	var gravity_frame: Dictionary = _get_liquid_gravity_frame(rect, _tilt)
 	_cached_pour_wall_profile.clear()
-	if _pour_visual_weight > 0.001 and absf(_tilt) >= deg_to_rad(30.0):
+	if (
+		ENABLE_POUR_BOUNDARY_TAPER
+		and _pour_visual_weight > 0.001
+		and absf(_tilt) >= deg_to_rad(30.0)
+	):
 		_cached_pour_wall_profile = _build_pour_wall_profile(rect, gravity_frame)
 	var boundary_offsets: Dictionary = {}
 	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
@@ -1507,7 +1514,11 @@ func _valid_liquid_polygons(polygons: Array) -> Array[PackedVector2Array]:
 
 
 func _get_pouring_boundary_weight(fill_units: float) -> float:
-	if _pour_visual_weight <= 0.001 or absf(_tilt) < deg_to_rad(30.0):
+	if (
+		not ENABLE_POUR_BOUNDARY_TAPER
+		or _pour_visual_weight <= 0.001
+		or absf(_tilt) < deg_to_rad(30.0)
+	):
 		return 0.0
 
 	# Internal interfaces retain their fixed integer boundary. Once that same
