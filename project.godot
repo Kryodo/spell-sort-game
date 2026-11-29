@@ -17,6 +17,7 @@ run/max_fps=60
 config/icon="res://icon.svg"
 
 [autoload]
+
 SceneTransition="*res://scripts/scene_transition.gd"
 
 [display]
