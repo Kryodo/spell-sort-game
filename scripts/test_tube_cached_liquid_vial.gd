@@ -27,9 +27,8 @@ const REFLECTION_BRIDGE_RATIO := 0.035
 const CENTRE_SEED_SEARCH_RATIO := 0.12
 const LIQUID_SURFACE_SAMPLES := 48
 const LIQUID_SIDE_SAMPLES := 32
-const LIQUID_WALL_INSET := -0.9
-const LIQUID_BOTTOM_WALL_OVERDRAW := 2.2
-const LIQUID_BOTTOM_BLEND_START := 0.68
+const LIQUID_GLASS_CLEARANCE_PIXELS := 4.2
+const LIQUID_LAYER_REVEAL_MIN_AMOUNT := 0.04
 const LIQUID_APPEARANCE_FADE_LEVEL := 0.12
 const LIQUID_MIN_BAND_HEIGHT := 0.05
 const LIQUID_BAND_FADE_HEIGHT := 1.5
@@ -50,7 +49,7 @@ const POUR_WALL_CLEARANCE_BASE := 0.85
 const POUR_WALL_CLEARANCE_STEP := 0.75
 const LIQUID_GRAVITY_SOLVE_STEPS := 12
 const LIQUID_TILT_CACHE_EPSILON := 0.004
-const LIQUID_SURFACE_EXTENT_SAMPLES := 96
+const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 
 # The SVG is the sole source of glass highlights. This experiment draws no
 # inherited glass-reflection strokes over the new artwork.
@@ -352,24 +351,40 @@ func _build_inner_window_profile() -> void:
 
 
 func _profile_points() -> Array[Vector2]:
-	# Short neck, relaxed shoulder, broad body and a full curved glass foot.
+	# Sample the actual outer glass contour in SpellSort_LabBottle_Glass.svg.
+	# The liquid chamber is inset from this path separately, leaving a clear
+	# glass rim instead of using an approximate shoulder that widens too early.
 	return [
-		Vector2(0.000, 0.190),
-		Vector2(0.035, 0.192),
-		Vector2(0.075, 0.200),
-		Vector2(0.110, 0.225),
-		Vector2(0.145, 0.285),
-		Vector2(0.190, 0.360),
-		Vector2(0.245, 0.435),
-		Vector2(0.295, 0.470),
-		Vector2(0.345, 0.480),
-		Vector2(0.735, 0.480),
-		Vector2(0.815, 0.475),
-		Vector2(0.875, 0.455),
-		Vector2(0.920, 0.425),
-		Vector2(0.955, 0.385),
-		Vector2(0.980, 0.335),
-		Vector2(1.000, 0.280)
+		Vector2(0.000, 0.1875),
+		Vector2(0.037, 0.1896),
+		Vector2(0.062, 0.1923),
+		Vector2(0.083, 0.1947),
+		Vector2(0.111, 0.1964),
+		Vector2(0.123, 0.1984),
+		Vector2(0.138, 0.2080),
+		Vector2(0.154, 0.2282),
+		Vector2(0.169, 0.2607),
+		Vector2(0.178, 0.2857),
+		Vector2(0.191, 0.3277),
+		Vector2(0.206, 0.3737),
+		Vector2(0.222, 0.4108),
+		Vector2(0.237, 0.4386),
+		Vector2(0.262, 0.4652),
+		Vector2(0.286, 0.4732),
+		Vector2(0.338, 0.4791),
+		Vector2(0.388, 0.4821),
+		Vector2(0.492, 0.4852),
+		Vector2(0.615, 0.4852),
+		Vector2(0.738, 0.4813),
+		Vector2(0.800, 0.4770),
+		Vector2(0.846, 0.4716),
+		Vector2(0.880, 0.4643),
+		Vector2(0.908, 0.4512),
+		Vector2(0.945, 0.4098),
+		Vector2(0.969, 0.3544),
+		Vector2(0.982, 0.3098),
+		Vector2(0.997, 0.2143),
+		Vector2(1.000, 0.2143)
 	]
 
 
@@ -733,6 +748,20 @@ func get_liquid_surface_position_in_parent() -> Vector2:
 	)
 
 
+func _get_visible_liquid_layer_count() -> int:
+	if _visual_contents.is_empty() or _liquid_level <= 0.001:
+		return 0
+
+	var full_layers: int = floori(_liquid_level)
+	var partial_amount: float = _liquid_level - float(full_layers)
+	var visible_layers: int = full_layers
+	# Don't promote a sub-2 px sliver to the active colour surface. Keeping
+	# the previous layer exposed avoids a one-frame gap at integer handoffs.
+	if partial_amount >= LIQUID_LAYER_REVEAL_MIN_AMOUNT:
+		visible_layers += 1
+	return mini(visible_layers, _visual_contents.size())
+
+
 func _draw_liquid(_rect: Rect2) -> void:
 	if _window_profile.size() < 8 or _visual_contents.is_empty() or _liquid_level <= 0.001:
 		return
@@ -747,7 +776,7 @@ func _draw_liquid(_rect: Rect2) -> void:
 	if _cached_liquid_bands.is_empty():
 		return
 
-	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
+	var visible_layers: int = _get_visible_liquid_layer_count()
 	var surface_band: Dictionary = {}
 
 	# Put every layer's existing ellipse behind the liquid partition. The
@@ -927,7 +956,8 @@ func _clip_pour_shape_to_top_essence(
 	return remaining_pieces
 
 func _draw_surface_bubble_activity(rect: Rect2) -> void:
-	if _liquid_level <= 0.02 or _visual_contents.is_empty() or _cached_liquid_bands.is_empty():
+	var visible_layers: int = _get_visible_liquid_layer_count()
+	if _liquid_level <= 0.02 or visible_layers <= 0 or _cached_liquid_bands.is_empty():
 		return
 
 	const EVENT_PERIOD := 8.4
@@ -941,12 +971,9 @@ func _draw_surface_bubble_activity(rect: Rect2) -> void:
 	if surface_half_width <= 4.0:
 		return
 
-	var top_index: int = clampi(
-		int(floor(_liquid_level - 0.0001)),
-		0,
-		_visual_contents.size() - 1
-	)
-	var top_amount: float = clampf(_liquid_level - float(top_index), 0.0, 1.0)
+	var top_index: int = clampi(visible_layers - 1, 0, _visual_contents.size() - 1)
+	var visible_level: float = minf(_liquid_level, float(visible_layers))
+	var top_amount: float = clampf(visible_level - float(top_index), 0.0, 1.0)
 	var appearance_alpha: float = smoothstep(0.0, LIQUID_APPEARANCE_FADE_LEVEL, top_amount)
 	if appearance_alpha <= 0.08:
 		return
@@ -1063,7 +1090,7 @@ func _rebuild_cached_liquid_geometry(rect: Rect2) -> void:
 	):
 		_cached_pour_wall_profile = _build_pour_wall_profile(rect, gravity_frame)
 	var boundary_offsets: Dictionary = {}
-	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
+	var visible_layers: int = _get_visible_liquid_layer_count()
 	var layer_index: int = 0
 
 	# Every unique adjacent essence is a band in one shared partition.
@@ -1151,19 +1178,8 @@ func _build_liquid_chamber_polygon(
 			_window_bottom_ratio
 		)
 		var bounds: Vector2 = _window_bounds_at(y_ratio)
-		var bottom_blend: float = smoothstep(0.70, 1.0, t)
-		var left_x: float = (
-			rect.position.x
-			+ rect.size.x * bounds.x
-			+ LIQUID_WALL_INSET
-			- LIQUID_BOTTOM_WALL_OVERDRAW * bottom_blend
-		)
-		var right_x: float = (
-			rect.position.x
-			+ rect.size.x * bounds.y
-			- LIQUID_WALL_INSET
-			+ LIQUID_BOTTOM_WALL_OVERDRAW * bottom_blend
-		)
+		var left_x: float = rect.position.x + rect.size.x * bounds.x
+		var right_x: float = rect.position.x + rect.size.x * bounds.y
 		left_wall.append(Vector2(left_x, y))
 		right_wall.append(Vector2(right_x, y))
 
@@ -1183,7 +1199,28 @@ func _build_liquid_chamber_polygon(
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES - 1, -1, -1):
 		polygon.append(right_wall[sample_index])
 
-	return polygon
+	# Erode the measured glass contour by the line's inward half-width plus
+	# the desired 2-3 px clear-glass gap. This safe polygon is shared by every
+	# liquid body, surface ellipse, highlight and pour connector.
+	var inset_polygons: Array[PackedVector2Array] = Geometry2D.offset_polygon(
+		polygon,
+		-LIQUID_GLASS_CLEARANCE_PIXELS,
+		Geometry2D.JOIN_ROUND
+	)
+	var safe_polygon := PackedVector2Array()
+	var greatest_area: float = 0.0
+	for inset_value in inset_polygons:
+		var inset_candidate: PackedVector2Array = _sanitize_liquid_polygon(inset_value)
+		if inset_candidate.size() < 8:
+			continue
+		var candidate_area: float = _polygon_area(inset_candidate)
+		if candidate_area > greatest_area:
+			greatest_area = candidate_area
+			safe_polygon = inset_candidate
+	if safe_polygon.is_empty():
+		push_warning("Vial renderer: unable to build the inset liquid-safe chamber.")
+		return PackedVector2Array()
+	return safe_polygon
 
 
 func _get_pour_boundary_sample_distance(
@@ -1536,7 +1573,7 @@ func _get_pouring_boundary_weight(fill_units: float) -> float:
 	):
 		return 0.0
 
-	var visible_layers: int = mini(int(ceil(_liquid_level)), _visual_contents.size())
+	var visible_layers: int = _get_visible_liquid_layer_count()
 	if boundary_index <= 0 or boundary_index >= _visual_contents.size():
 		return 0.0
 	if boundary_index > visible_layers:
@@ -1922,13 +1959,12 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 	var normal: Vector2 = band["surface_normal"]
 	var radius_x: float = float(band["surface_radius_x"])
 	var radius_y: float = float(band["surface_depth"])
-	if radius_x <= 4.0:
+	if radius_x <= 4.0 or _cached_chamber_polygon.size() < 8:
 		return
 
 	var surface_polygon := PackedVector2Array()
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = liquid_color.lightened(0.06)
-	var surface_colours := PackedColorArray()
 	for sample_index in range(LIQUID_SURFACE_SAMPLES):
 		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
 		var normalized_x: float = cos(angle)
@@ -1938,14 +1974,33 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 			+ tangent * (normalized_x * radius_x)
 			+ normal * (sin(angle) * radius_y + wave)
 		)
-		var front_weight: float = 0.5 + 0.5 * sin(angle)
-		surface_colours.append(
-			surface_color.darkened(0.07).lerp(
-				surface_color.lightened(0.18),
-				front_weight
+
+	# The surface ellipse is clipped independently from its body. The body's
+	# polygon was already chamber-clipped, but the old full ellipse could escape
+	# through the shoulder or mouth when the bottle was tilted.
+	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
+		surface_polygon,
+		_cached_chamber_polygon
+	)
+	for clipped_value in clipped_surfaces:
+		var clipped_surface: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
+		if clipped_surface.size() < 3:
+			continue
+		var surface_colours := PackedColorArray()
+		for point in clipped_surface:
+			var normalized_height: float = clampf(
+				(point - centre).dot(normal) / maxf(1.0, radius_y),
+				-1.0,
+				1.0
 			)
-		)
-	_draw_triangulated_liquid_polygon(surface_polygon, surface_colours)
+			var front_weight: float = 0.5 + 0.5 * normalized_height
+			surface_colours.append(
+				surface_color.darkened(0.07).lerp(
+					surface_color.lightened(0.18),
+					front_weight
+				)
+			)
+		_draw_triangulated_liquid_polygon(clipped_surface, surface_colours)
 
 	var rear_edge := PackedVector2Array()
 	var front_edge := PackedVector2Array()
@@ -1973,16 +2028,54 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 	var liquid_alpha: float = float(band["liquid_alpha"])
 	var rear_color: Color = liquid_color.darkened(0.30)
 	rear_color.a = 0.42 * liquid_alpha
-	draw_polyline(rear_edge, rear_color, 1.1, true)
-	draw_polyline(
+	_draw_clipped_surface_ribbon(rear_edge, 1.1, rear_color)
+	_draw_clipped_surface_ribbon(
 		front_edge,
-		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
 		1.2,
-		true
+		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha)
 	)
 
 
+func _draw_clipped_surface_ribbon(
+	edge_points: PackedVector2Array,
+	width: float,
+	color: Color
+) -> void:
+	if edge_points.size() < 2:
+		return
+	var outer_edge := PackedVector2Array()
+	var inner_edge := PackedVector2Array()
+	for point_index in range(edge_points.size()):
+		var previous_point: Vector2 = edge_points[maxi(0, point_index - 1)]
+		var next_point: Vector2 = edge_points[mini(edge_points.size() - 1, point_index + 1)]
+		var direction: Vector2 = (next_point - previous_point).normalized()
+		if direction.length_squared() <= 0.0001:
+			continue
+		var perpendicular := Vector2(-direction.y, direction.x) * (width * 0.5)
+		outer_edge.append(edge_points[point_index] + perpendicular)
+		inner_edge.append(edge_points[point_index] - perpendicular)
+	if outer_edge.size() < 2 or inner_edge.size() != outer_edge.size():
+		return
 
+	var ribbon_polygon := PackedVector2Array()
+	for point in outer_edge:
+		ribbon_polygon.append(point)
+	for point_index in range(inner_edge.size() - 1, -1, -1):
+		ribbon_polygon.append(inner_edge[point_index])
+	ribbon_polygon = _sanitize_liquid_polygon(ribbon_polygon)
+	if ribbon_polygon.size() < 3:
+		return
+
+	# Clip the actual highlight strip, not just its centre line, so its full
+	# thickness remains inside the clear-glass margin.
+	var clipped_ribbons: Array = Geometry2D.intersect_polygons(
+		ribbon_polygon,
+		_cached_chamber_polygon
+	)
+	for ribbon_value in clipped_ribbons:
+		var clipped_ribbon: PackedVector2Array = _sanitize_liquid_polygon(ribbon_value)
+		if clipped_ribbon.size() >= 3:
+			_draw_triangulated_solid_liquid_polygon(clipped_ribbon, color)
 
 
 func _get_cached_bubble_sprite(
@@ -2111,9 +2204,9 @@ func _draw_window_bubbles(rect: Rect2, visible_layers: int) -> void:
 			continue
 
 		var layer_index: int = clampi(
-			int(floor(phase * maxf(1.0, _liquid_level))),
+			int(floor(phase * float(visible_layers))),
 			0,
-			mini(_visual_contents.size() - 1, CAPACITY - 1)
+			visible_layers - 1
 		)
 		var essence: String = String(_visual_contents[layer_index])
 		var bubble_color: Color = _palette.get(essence, Color(0.45, 0.78, 0.75, 1.0))
@@ -2154,9 +2247,9 @@ func _draw_window_bubbles(rect: Rect2, visible_layers: int) -> void:
 		if not Geometry2D.is_point_in_polygon(mote_position, _cached_chamber_polygon):
 			continue
 		var mote_layer: int = clampi(
-			int(floor(mote_phase * maxf(1.0, _liquid_level))),
+			int(floor(mote_phase * float(visible_layers))),
 			0,
-			mini(_visual_contents.size() - 1, CAPACITY - 1)
+			visible_layers - 1
 		)
 		var mote_essence: String = String(_visual_contents[mote_layer])
 		var mote_color: Color = _palette.get(mote_essence, Color(0.45, 0.78, 0.75, 1.0))
