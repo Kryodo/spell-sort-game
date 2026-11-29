@@ -1334,37 +1334,10 @@ func _draw_triangulated_liquid_polygon(
 	if polygon.size() < 3 or vertex_colors.size() != polygon.size():
 		return
 
-	var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(polygon)
-	if triangle_indices.is_empty() or triangle_indices.size() % 3 != 0:
-		return
-
-	for triangle_start in range(0, triangle_indices.size(), 3):
-		var triangle_points := PackedVector2Array()
-		var triangle_colors := PackedColorArray()
-		var triangle_is_valid: bool = true
-		for vertex_offset in range(3):
-			var source_index: int = triangle_indices[triangle_start + vertex_offset]
-			if source_index < 0 or source_index >= polygon.size():
-				triangle_is_valid = false
-				break
-			triangle_points.append(polygon[source_index])
-			triangle_colors.append(vertex_colors[source_index])
-
-		if not triangle_is_valid:
-			continue
-		if absf(
-			(triangle_points[1] - triangle_points[0]).cross(
-				triangle_points[2] - triangle_points[0]
-			)
-		) <= 0.001:
-			continue
-		draw_primitive(
-			triangle_points,
-			triangle_colors,
-			PackedVector2Array(),
-			null
-		)
-
+	# Submit the whole vertex-coloured polygon in one CanvasItem draw command.
+	# Godot handles the triangulation internally, avoiding a GDScript loop and
+	# one draw_primitive() submission for every generated triangle.
+	draw_polygon(polygon, vertex_colors)
 
 func _draw_triangulated_solid_liquid_polygon(
 	polygon: PackedVector2Array,
