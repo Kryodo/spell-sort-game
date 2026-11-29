@@ -35,6 +35,7 @@ window/handheld/orientation=1
 3d/physics_engine="Jolt Physics"
 
 [rendering]
+rendering/anti_aliasing/quality/msaa_2d=2
 
 rendering_device/driver.windows="d3d12"
 renderer/rendering_method="mobile"
