@@ -175,6 +175,7 @@ var _cached_liquid_tilt: float = 999.0
 var _pour_outflow_active: bool = false
 var _pour_outflow_color: Color = Color.WHITE
 var _pour_visual_weight: float = 0.0
+var _liquid_level_is_draining: bool = false
 
 
 func _ready() -> void:
@@ -240,11 +241,13 @@ func _invalidate_liquid_geometry() -> void:
 
 
 func setup(index: int, label: String, variant: int, palette: Dictionary, contents: Array) -> void:
+	_liquid_level_is_draining = false
 	super.setup(index, label, variant, palette, contents)
 	_invalidate_liquid_geometry()
 
 
 func set_contents(contents: Array) -> void:
+	_liquid_level_is_draining = false
 	super.set_contents(contents)
 	_invalidate_liquid_geometry()
 	if is_instance_valid(_base_refraction_layer):
@@ -252,7 +255,10 @@ func set_contents(contents: Array) -> void:
 
 
 func set_preview(contents: Array, level: float) -> void:
-	super.set_preview(contents, level)
+	var next_level: float = clampf(level, 0.0, float(CAPACITY))
+	if absf(next_level - _liquid_level) > 0.0001:
+		_liquid_level_is_draining = next_level < _liquid_level
+	super.set_preview(contents, next_level)
 	_invalidate_liquid_geometry()
 	if is_instance_valid(_base_refraction_layer):
 		_base_refraction_layer.queue_redraw()
@@ -1074,11 +1080,12 @@ func _rebuild_cached_liquid_geometry(rect: Rect2) -> void:
 		var visible_amount: float = top_units - bottom_units
 		if visible_amount > 0.001:
 			var appearance_color: Color = liquid_color
-			appearance_color.a *= smoothstep(
-				0.0,
-				LIQUID_APPEARANCE_FADE_LEVEL,
-				visible_amount
-			)
+			if not _liquid_level_is_draining:
+				appearance_color.a *= smoothstep(
+					0.0,
+					LIQUID_APPEARANCE_FADE_LEVEL,
+					visible_amount
+				)
 			var is_top_group: bool = group_end >= visible_layers
 			var bands: Array[Dictionary] = _build_cached_liquid_band(
 				rect,
@@ -1763,11 +1770,13 @@ func _build_cached_liquid_band(
 		return []
 
 	var band_amount: float = maxf(0.001, top_units - bottom_units)
-	var band_alpha: float = smoothstep(
-		LIQUID_MIN_BAND_HEIGHT,
-		LIQUID_BAND_FADE_HEIGHT,
-		band_amount * rect.size.y / float(CAPACITY)
-	)
+	var band_alpha: float = 1.0
+	if not _liquid_level_is_draining:
+		band_alpha = smoothstep(
+			LIQUID_MIN_BAND_HEIGHT,
+			LIQUID_BAND_FADE_HEIGHT,
+			band_amount * rect.size.y / float(CAPACITY)
+		)
 	var fill_color: Color = liquid_color.lerp(liquid_color.lightened(0.12), 0.10)
 	fill_color.a *= band_alpha
 	var edge_color: Color = fill_color.darkened(0.10)
