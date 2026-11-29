@@ -178,8 +178,6 @@ var _cached_chamber_polygon := PackedVector2Array()
 var _cached_pour_wall_profile := PackedVector2Array()
 var _cached_liquid_floor_depth: float = 0.0
 var _cached_liquid_tilt: float = 999.0
-var _pour_outflow_active: bool = false
-var _pour_outflow_color: Color = Color.WHITE
 var _pour_visual_weight: float = 0.0
 var _liquid_level_is_draining: bool = false
 
@@ -686,12 +684,6 @@ func get_mouth_hit_radius() -> Vector2:
 	)
 
 
-func set_pour_outflow_active(active: bool, color: Color = Color.WHITE) -> void:
-	_pour_outflow_active = active
-	_pour_outflow_color = color
-	queue_redraw()
-
-
 func _get_pour_outlet_local(rect: Rect2) -> Vector2:
 	var mouth_bounds: Vector2 = _window_bounds_at(_mouth_y_ratio)
 	var mouth_half_width: float = (
@@ -796,160 +788,9 @@ func _draw_liquid(_rect: Rect2) -> void:
 	if not surface_band.is_empty():
 		_draw_cached_liquid_surface(surface_band)
 
-	_draw_pour_outflow(rect)
 	_draw_window_bubbles(rect, visible_layers)
 	_draw_surface_bubble_activity(rect)
 
-
-func _draw_pour_outflow(rect: Rect2) -> void:
-	if (
-		not _pour_outflow_active
-		or absf(_tilt) < 0.55
-		or _cached_liquid_bands.is_empty()
-		or _cached_chamber_polygon.is_empty()
-	):
-		return
-
-	var top_band_index: int = _cached_liquid_bands.size() - 1
-	var top_band: Dictionary = _cached_liquid_bands[top_band_index]
-	var centre: Vector2 = top_band["surface_center"]
-	var tangent: Vector2 = top_band["surface_tangent"]
-	var normal: Vector2 = top_band["surface_normal"]
-	var surface_offset: float = float(top_band["surface_boundary_offset"])
-	var curve_depth: float = float(top_band["surface_curve_depth"])
-	var gravity_frame: Dictionary = _get_liquid_gravity_frame(rect, _tilt)
-	var tangent_span: float = float(gravity_frame["tangent_span"])
-	var outlet: Vector2 = _get_pour_outlet_local(rect)
-
-	var outlet_distance: float = (outlet - rect.get_center()).dot(tangent)
-	var surface_radius: float = float(top_band["surface_radius_x"])
-	var surface_mid_distance: float = (centre - rect.get_center()).dot(tangent)
-	outlet_distance = clampf(
-		outlet_distance,
-		surface_mid_distance - surface_radius * 0.96,
-		surface_mid_distance + surface_radius * 0.96
-	)
-	var normalized_distance: float = outlet_distance / maxf(1.0, tangent_span)
-	var interface_curve: float = curve_depth * maxf(
-		0.0,
-		1.0 - normalized_distance * normalized_distance
-	)
-	var surface_wave: float = _get_liquid_surface_wave(normalized_distance) * 0.16
-	var surface_point: Vector2 = (
-		rect.get_center()
-		+ tangent * outlet_distance
-		+ normal * (surface_offset + interface_curve + surface_wave)
-	)
-
-	var flow_delta: Vector2 = outlet - surface_point
-	if flow_delta.length() < 1.4:
-		return
-
-	var flow_direction: Vector2 = flow_delta.normalized()
-	var flow_side := Vector2(-flow_direction.y, flow_direction.x)
-	var centreline := PackedVector2Array()
-	var left_edge := PackedVector2Array()
-	var right_edge := PackedVector2Array()
-	const FLOW_SAMPLES := 24
-
-	for sample_index in range(FLOW_SAMPLES):
-		var t: float = float(sample_index) / float(FLOW_SAMPLES - 1)
-		var eased_t: float = smoothstep(0.0, 1.0, t)
-		var lateral_motion: float = (
-			sin(PI * t) * (0.55 + _surface_activity * 0.55)
-			+ sin(_wave_time * 2.2 + t * 5.4) * sin(PI * t) * 0.28
-		)
-		var point: Vector2 = (
-			surface_point.lerp(outlet, eased_t)
-			+ flow_side * lateral_motion
-		)
-		centreline.append(point)
-		var half_width: float = lerpf(1.7, 2.4, t)
-		left_edge.append(point + flow_side * half_width)
-		right_edge.append(point - flow_side * half_width)
-
-	var flow_polygon := PackedVector2Array()
-	for point in left_edge:
-		flow_polygon.append(point)
-	for index in range(right_edge.size() - 1, -1, -1):
-		flow_polygon.append(right_edge[index])
-
-	# The connector can occupy the top essence and the empty neck above it,
-	# but it must never be painted across any lower essence layer.
-	var clipped_flow: Array = _clip_pour_shape_to_top_essence(
-		flow_polygon,
-		top_band_index
-	)
-	var flow_color: Color = _pour_outflow_color.lerp(
-		_pour_outflow_color.lightened(0.15),
-		0.12
-	)
-	for flow_piece in clipped_flow:
-		var piece: PackedVector2Array = _sanitize_liquid_polygon(flow_piece)
-		_draw_triangulated_solid_liquid_polygon(piece, flow_color)
-
-	# Keep the internal glint inside the exact same unobstructed corridor.
-	var glint_left := PackedVector2Array()
-	var glint_right := PackedVector2Array()
-	for sample_index in range(3, FLOW_SAMPLES - 3):
-		var glint_point: Vector2 = centreline[sample_index] + normal * 0.85
-		glint_left.append(glint_point + flow_side * 0.48)
-		glint_right.append(glint_point - flow_side * 0.48)
-	var glint_polygon := PackedVector2Array()
-	for point in glint_left:
-		glint_polygon.append(point)
-	for index in range(glint_right.size() - 1, -1, -1):
-		glint_polygon.append(glint_right[index])
-	var clipped_glint: Array = _clip_pour_shape_to_top_essence(
-		glint_polygon,
-		top_band_index
-	)
-	for glint_piece in clipped_glint:
-		var piece: PackedVector2Array = _sanitize_liquid_polygon(glint_piece)
-		_draw_triangulated_solid_liquid_polygon(piece, Color(1.0, 1.0, 1.0, 0.13))
-
-
-func _clip_pour_shape_to_top_essence(
-	pour_polygon: PackedVector2Array,
-	top_band_index: int
-) -> Array:
-	# First keep the ribbon inside the bottle, including the narrow neck.
-	var remaining_pieces: Array = Geometry2D.intersect_polygons(
-		pour_polygon,
-		_cached_chamber_polygon
-	)
-	if remaining_pieces.is_empty():
-		return remaining_pieces
-
-	# The active essence is one continuous partition band. Subtract only
-	# lower colour regions; the top colour keeps its widened outlet corridor.
-	var first_top_essence_piece: int = top_band_index
-	while first_top_essence_piece > 0:
-		var previous_band: Dictionary = _cached_liquid_bands[first_top_essence_piece - 1]
-		if bool(previous_band["is_top_essence"]):
-			first_top_essence_piece -= 1
-		else:
-			break
-
-	for lower_index in range(first_top_essence_piece):
-		var lower_band: Dictionary = _cached_liquid_bands[lower_index]
-		var lower_polygon: PackedVector2Array = lower_band["polygon"]
-		var unobstructed_pieces: Array = []
-		for current_piece_value in remaining_pieces:
-			var current_piece: PackedVector2Array = current_piece_value
-			var outside_lower_band: Array = Geometry2D.clip_polygons(
-				current_piece,
-				lower_polygon
-			)
-			for outside_piece_value in outside_lower_band:
-				var outside_piece: PackedVector2Array = outside_piece_value
-				if outside_piece.size() >= 3:
-					unobstructed_pieces.append(outside_piece)
-		remaining_pieces = unobstructed_pieces
-		if remaining_pieces.is_empty():
-			break
-
-	return remaining_pieces
 
 func _draw_surface_bubble_activity(rect: Rect2) -> void:
 	var visible_layers: int = _get_visible_liquid_layer_count()
