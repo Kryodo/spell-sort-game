@@ -2273,9 +2273,10 @@ func _draw_window_bubbles(rect: Rect2, visible_layers: int) -> void:
 
 
 
-func _draw_glass_back(_rect: Rect2) -> void:
-	# The complete SVG illustration is drawn once, above the live liquid.
-	pass
+func _draw_glass_back(rect: Rect2) -> void:
+	# Draw the far-base reflection before the liquid pass. The liquid then
+	# naturally occludes it wherever the chamber is filled.
+	draw_texture_rect(BASE_REFRACTION_ART, rect, false, Color.WHITE)
 
 
 func _draw_glass_overlay() -> void:
