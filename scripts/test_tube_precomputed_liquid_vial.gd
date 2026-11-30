@@ -745,6 +745,19 @@ func _assign_precomputed_mesh(target_layer: MeshInstance2D) -> void:
 		_active_mesh_cached_indices = _mesh_indices.duplicate()
 
 
+func _valid_liquid_polygons(polygons: Array) -> Array[PackedVector2Array]:
+	# Keep clipping/sanitation here, but defer triangulation until the final
+	# mesh append. The mesh builder already rejects empty or invalid triangles,
+	# so triangulating here would repeat the same work for every emitted band.
+	var valid_polygons: Array[PackedVector2Array] = []
+	for polygon_value in polygons:
+		var polygon: PackedVector2Array = _sanitize_liquid_polygon(polygon_value)
+		if polygon.size() < 3:
+			continue
+		valid_polygons.append(polygon)
+	return valid_polygons
+
+
 func _append_precomputed_polygon(
 	polygon: PackedVector2Array,
 	vertex_colors: PackedColorArray,
