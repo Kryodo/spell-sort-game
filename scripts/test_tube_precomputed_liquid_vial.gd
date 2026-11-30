@@ -25,6 +25,10 @@ var _geometry_cache_tilt_bucket: int = 2147483647
 var _geometry_cache_rect := Rect2()
 var _integer_boundary_offset_cache: Dictionary = {}
 var _complete_band_geometry_cache: Dictionary = {}
+var _active_surface_solver_samples: Array[Dictionary] = []
+var _active_surface_solver_context: Dictionary = {}
+
+
 
 
 
@@ -58,6 +62,8 @@ func _clear_precomputed_geometry_cache() -> void:
 	_geometry_cache_rect = Rect2()
 	_integer_boundary_offset_cache.clear()
 	_complete_band_geometry_cache.clear()
+	_active_surface_solver_samples.clear()
+	_active_surface_solver_context.clear()
 
 
 func _ensure_precomputed_geometry_cache(rect: Rect2) -> void:
@@ -183,6 +189,321 @@ func _build_cached_liquid_band(
 	)
 	_complete_band_geometry_cache[cache_key] = built_bands
 	return built_bands
+
+
+func _active_surface_solver_context_matches(
+	rect: Rect2,
+	curve_depth: float,
+	pour_channel_weight: float,
+	pour_wall_clearance: float
+) -> bool:
+	if _active_surface_solver_samples.size() < 2 or _active_surface_solver_context.is_empty():
+		return false
+	if _active_surface_solver_context["rect"] != rect:
+		return false
+	if absf(_tilt - float(_active_surface_solver_context["tilt"])) > 0.04:
+		return false
+	if absf(curve_depth - float(_active_surface_solver_context["curve_depth"])) > 0.0001:
+		return false
+	if absf(pour_channel_weight - float(_active_surface_solver_context["pour_channel_weight"])) > 0.001:
+		return false
+	if absf(pour_wall_clearance - float(_active_surface_solver_context["pour_wall_clearance"])) > 0.001:
+		return false
+	return true
+
+
+func _set_active_surface_solver_context(
+	rect: Rect2,
+	curve_depth: float,
+	pour_channel_weight: float,
+	pour_wall_clearance: float
+) -> void:
+	_active_surface_solver_context = {
+		"rect": rect,
+		"tilt": _tilt,
+		"curve_depth": curve_depth,
+		"pour_channel_weight": pour_channel_weight,
+		"pour_wall_clearance": pour_wall_clearance
+	}
+
+
+func _store_active_surface_solver_samples(
+	first_offset: float,
+	first_area: float,
+	second_offset: float,
+	second_area: float
+) -> void:
+	_active_surface_solver_samples.clear()
+	_active_surface_solver_samples.append({
+		"offset": first_offset,
+		"area": first_area
+	})
+	_active_surface_solver_samples.append({
+		"offset": second_offset,
+		"area": second_area
+	})
+
+
+func _get_active_surface_secant_offset(
+	first_sample: Dictionary,
+	second_sample: Dictionary,
+	target_area: float,
+	min_offset: float,
+	max_offset: float
+) -> float:
+	var area_delta: float = float(second_sample["area"]) - float(first_sample["area"])
+	if absf(area_delta) <= 0.001:
+		return 1.0e30
+
+	var first_offset: float = float(first_sample["offset"])
+	var second_offset: float = float(second_sample["offset"])
+	var candidate: float = second_offset + (
+		(target_area - float(second_sample["area"]))
+		* (second_offset - first_offset)
+		/ area_delta
+	)
+	if candidate < min_offset or candidate > max_offset:
+		return 1.0e30
+	if absf(candidate - second_offset) > 64.0:
+		return 1.0e30
+	return candidate
+
+
+func _get_gravity_boundary_area(
+	rect: Rect2,
+	chamber_polygon: PackedVector2Array,
+	frame: Dictionary,
+	offset: float,
+	curve_depth: float,
+	pour_channel_weight: float,
+	pour_wall_clearance: float
+) -> float:
+	var half_plane := _build_gravity_half_plane(
+		rect,
+		frame,
+		offset,
+		true,
+		curve_depth,
+		pour_channel_weight,
+		pour_wall_clearance
+	)
+	return _polygons_area(Geometry2D.intersect_polygons(chamber_polygon, half_plane))
+
+
+func _get_opposite_surface_solver_sample(
+	target_area: float,
+	candidate_area: float,
+	fallback_sample: Dictionary
+) -> Dictionary:
+	var candidate_is_above_target: bool = candidate_area > target_area
+	var best_sample: Dictionary = fallback_sample
+	var best_area_distance: float = absf(float(fallback_sample["area"]) - candidate_area)
+
+	for sample in _active_surface_solver_samples:
+		var sample_area: float = float(sample["area"])
+		if (candidate_is_above_target and sample_area <= target_area) or (
+			not candidate_is_above_target and sample_area >= target_area
+		):
+			return sample
+
+		var area_distance: float = absf(sample_area - candidate_area)
+		if area_distance > best_area_distance:
+			best_area_distance = area_distance
+			best_sample = sample
+
+	return best_sample
+
+
+func _solve_active_surface_boundary_binary(
+	rect: Rect2,
+	chamber_polygon: PackedVector2Array,
+	frame: Dictionary,
+	target_area: float,
+	curve_depth: float,
+	pour_channel_weight: float,
+	pour_wall_clearance: float
+) -> Dictionary:
+	var centre: Vector2 = frame["centre"]
+	var normal: Vector2 = frame["normal"]
+	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
+	var min_projection: float = INF
+	var max_projection: float = -INF
+	for point in chamber_polygon:
+		var projection: float = (point - centre).dot(normal)
+		min_projection = minf(min_projection, projection)
+		max_projection = maxf(max_projection, projection)
+
+	var low: float = min_projection - curve_depth - margin
+	var high: float = max_projection + margin
+	var low_area: float = _polygon_area(chamber_polygon)
+	var high_area: float = 0.0
+
+	for _iteration in range(LIQUID_GRAVITY_SOLVE_STEPS):
+		var middle: float = (low + high) * 0.5
+		var area: float = _get_gravity_boundary_area(
+			rect,
+			chamber_polygon,
+			frame,
+			middle,
+			curve_depth,
+			pour_channel_weight,
+			pour_wall_clearance
+		)
+		if area > target_area:
+			low = middle
+			low_area = area
+		else:
+			high = middle
+			high_area = area
+
+	return {
+		"offset": (low + high) * 0.5,
+		"low_offset": low,
+		"low_area": low_area,
+		"high_offset": high,
+		"high_area": high_area
+	}
+
+
+func _get_gravity_boundary_offset(
+	rect: Rect2,
+	chamber_polygon: PackedVector2Array,
+	frame: Dictionary,
+	fill_units: float,
+	curve_depth: float,
+	pour_channel_weight: float = 0.0,
+	pour_wall_clearance: float = 0.0
+) -> float:
+	var is_moving_top_surface: bool = (
+		absf(fill_units - _liquid_level) <= 0.001
+		and absf(fill_units - roundf(fill_units)) > 0.0001
+	)
+	if not is_moving_top_surface or absf(_tilt) < 0.0005:
+		return super._get_gravity_boundary_offset(
+			rect,
+			chamber_polygon,
+			frame,
+			fill_units,
+			curve_depth,
+			pour_channel_weight,
+			pour_wall_clearance
+		)
+
+	_ensure_precomputed_geometry_cache(rect)
+	if not _active_surface_solver_context_matches(
+		rect,
+		curve_depth,
+		pour_channel_weight,
+		pour_wall_clearance
+	):
+		_active_surface_solver_samples.clear()
+		_set_active_surface_solver_context(
+			rect,
+			curve_depth,
+			pour_channel_weight,
+			pour_wall_clearance
+		)
+
+	var target_area: float = _get_reference_liquid_area(
+		rect,
+		chamber_polygon,
+		fill_units,
+		curve_depth
+	)
+	var centre: Vector2 = frame["centre"]
+	var normal: Vector2 = frame["normal"]
+	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
+	var min_projection: float = INF
+	var max_projection: float = -INF
+	for point in chamber_polygon:
+		var projection: float = (point - centre).dot(normal)
+		min_projection = minf(min_projection, projection)
+		max_projection = maxf(max_projection, projection)
+	var min_offset: float = min_projection - curve_depth - margin
+	var max_offset: float = max_projection + margin
+	var area_tolerance: float = maxf(3.0, _polygon_area(chamber_polygon) * 0.0001)
+
+	if _active_surface_solver_samples.size() >= 2:
+		var first_sample: Dictionary = _active_surface_solver_samples[0]
+		var second_sample: Dictionary = _active_surface_solver_samples[1]
+		var candidate: float = _get_active_surface_secant_offset(
+			first_sample,
+			second_sample,
+			target_area,
+			min_offset,
+			max_offset
+		)
+		if candidate < 1.0e20:
+			var candidate_area: float = _get_gravity_boundary_area(
+				rect,
+				chamber_polygon,
+				frame,
+				candidate,
+				curve_depth,
+				pour_channel_weight,
+				pour_wall_clearance
+			)
+			if absf(candidate_area - target_area) <= area_tolerance:
+				var retained_sample: Dictionary = _get_opposite_surface_solver_sample(
+					target_area,
+					candidate_area,
+					first_sample
+				)
+				_store_active_surface_solver_samples(
+					float(retained_sample["offset"]),
+					float(retained_sample["area"]),
+					candidate,
+					candidate_area
+				)
+				return candidate
+
+			var correction_sample: Dictionary = _get_opposite_surface_solver_sample(
+				target_area,
+				candidate_area,
+				first_sample
+			)
+			var corrected_candidate: float = _get_active_surface_secant_offset(
+				correction_sample,
+				{"offset": candidate, "area": candidate_area},
+				target_area,
+				min_offset,
+				max_offset
+			)
+			if corrected_candidate < 1.0e20:
+				var corrected_area: float = _get_gravity_boundary_area(
+					rect,
+					chamber_polygon,
+					frame,
+					corrected_candidate,
+					curve_depth,
+					pour_channel_weight,
+					pour_wall_clearance
+				)
+				if absf(corrected_area - target_area) <= area_tolerance:
+					_store_active_surface_solver_samples(
+						candidate,
+						candidate_area,
+						corrected_candidate,
+						corrected_area
+					)
+					return corrected_candidate
+
+	var solved: Dictionary = _solve_active_surface_boundary_binary(
+		rect,
+		chamber_polygon,
+		frame,
+		target_area,
+		curve_depth,
+		pour_channel_weight,
+		pour_wall_clearance
+	)
+	_store_active_surface_solver_samples(
+		float(solved["low_offset"]),
+		float(solved["low_area"]),
+		float(solved["high_offset"]),
+		float(solved["high_area"])
+	)
+	return float(solved["offset"])
 
 
 func _should_redraw_liquid_each_frame() -> bool:
