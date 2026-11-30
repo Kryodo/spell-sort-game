@@ -17,20 +17,36 @@ void vertex() {
 		float wave_two = sin(liquid_state.x * 1.37 - normalized_x * 6.3) * secondary_wave;
 		float wave_offset = (wave_one + wave_two) * edge_envelope * 0.20;
 
-		// A single short-lived impact pulse travels outward from the contact
-		// point. It is shader-only: no liquid mesh or geometry is rebuilt.
-		if (impact_state.x > 0.001 && impact_state.y < impact_state.w) {
+		// Only the active meniscus and its connected liquid-body edge carry
+		// UV.y > 0.8. The splash therefore deforms the liquid itself, not a
+		// separate overlay or the hidden lower-colour surfaces.
+		if (UV.y > 0.8 && impact_state.x > 0.001 && impact_state.y < impact_state.w) {
 			float impact_age = max(impact_state.y, 0.0);
 			float impact_distance = abs(normalized_x - impact_state.z);
-			float ripple_front = impact_age * 2.25;
-			float ripple_band = exp(-pow((impact_distance - ripple_front) / 0.14, 2.0));
-			float ripple_oscillation = sin(impact_age * 31.0 - impact_distance * 5.2);
-			float settle = 1.0 - smoothstep(0.46, impact_state.w, impact_age);
-			float contact_splash = exp(-impact_age * 10.0)
-				* exp(-pow((normalized_x - impact_state.z) / 0.11, 2.0));
+			float settle = 1.0 - smoothstep(0.52, impact_state.w, impact_age);
+
+			// A broad central rise with two smaller shoulders creates an
+			// irregular liquid crest that remains attached to the top boundary.
+			float contact_decay = exp(-impact_age * 5.0);
+			float central_crest = exp(-pow(impact_distance / 0.135, 2.0))
+				* 5.4 * contact_decay;
+			float left_crest = exp(-pow((normalized_x - (impact_state.z - 0.085)) / 0.045, 2.0))
+				* 1.7 * exp(-impact_age * 5.8);
+			float right_crest = exp(-pow((normalized_x - (impact_state.z + 0.085)) / 0.045, 2.0))
+				* 1.7 * exp(-impact_age * 5.8);
+
+			// The reaction then travels outwards along the same meniscus as a
+			// restrained wave before settling back into the idle surface motion.
+			float ripple_front = impact_age * 1.65;
+			float ripple_band = exp(-pow((impact_distance - ripple_front) / 0.12, 2.0));
+			float ripple_oscillation = sin(impact_age * 25.0 - impact_distance * 9.0);
+			float travelling_ripple = ripple_band * ripple_oscillation * 1.15;
+
 			float impact_wave = (
-				ripple_band * ripple_oscillation * 0.95
-				+ contact_splash * 2.8
+				central_crest
+				+ left_crest
+				+ right_crest
+				+ travelling_ripple
 			) * impact_state.x * settle;
 			wave_offset -= impact_wave;
 		}
