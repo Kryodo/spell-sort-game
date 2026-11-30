@@ -12,9 +12,9 @@ void vertex() {
 	// active body's matching boundary (UV.y ~= 0.85) stays fixed at rest;
 	// it joins the same deformation only during the short splash event.
 	bool impact_active = impact_state.x > 0.001 && impact_state.y < impact_state.w;
-	bool exposed_ellipse = UV.y > 0.95;
+	bool idle_ellipse = (UV.y > 0.5 && UV.y < 0.8) || UV.y > 0.95;
 	bool connected_impact_boundary = UV.y > 0.8 && impact_active;
-	if (exposed_ellipse || connected_impact_boundary) {
+	if (idle_ellipse || connected_impact_boundary) {
 		float normalized_x = clamp(UV.x, -1.0, 1.0);
 		float edge_envelope = pow(max(0.0, 1.0 - normalized_x * normalized_x), 0.55);
 		float maximum_wave = 0.35 + liquid_state.y * 2.25 + abs(liquid_state.z) * 1.35;
