@@ -19,6 +19,15 @@ var _mesh_colors := PackedColorArray()
 var _mesh_uvs := PackedVector2Array()
 var _mesh_indices := PackedInt32Array()
 
+# Completed colour bands remain unchanged while only the top band drains.
+# Cache them per small tilt bucket; the partial top band stays live.
+var _geometry_cache_tilt_bucket: int = 2147483647
+var _geometry_cache_rect := Rect2()
+var _integer_boundary_offset_cache: Dictionary = {}
+var _complete_band_geometry_cache: Dictionary = {}
+
+
+
 
 func _ready() -> void:
 	super._ready()
@@ -42,6 +51,138 @@ func _ready() -> void:
 func _invalidate_liquid_geometry() -> void:
 	_precomputed_mesh_dirty = true
 	super._invalidate_liquid_geometry()
+
+
+func _clear_precomputed_geometry_cache() -> void:
+	_geometry_cache_tilt_bucket = 2147483647
+	_geometry_cache_rect = Rect2()
+	_integer_boundary_offset_cache.clear()
+	_complete_band_geometry_cache.clear()
+
+
+func _ensure_precomputed_geometry_cache(rect: Rect2) -> void:
+	var tilt_bucket: int = roundi(_tilt / LIQUID_TILT_CACHE_EPSILON)
+	if tilt_bucket != _geometry_cache_tilt_bucket or rect != _geometry_cache_rect:
+		_integer_boundary_offset_cache.clear()
+		_complete_band_geometry_cache.clear()
+		_geometry_cache_tilt_bucket = tilt_bucket
+		_geometry_cache_rect = rect
+
+
+func setup(index: int, label: String, variant: int, palette: Dictionary, contents: Array) -> void:
+	_clear_precomputed_geometry_cache()
+	super.setup(index, label, variant, palette, contents)
+
+
+func set_contents(contents: Array) -> void:
+	_clear_precomputed_geometry_cache()
+	super.set_contents(contents)
+
+
+func set_vial_art(texture: Texture2D) -> void:
+	_clear_precomputed_geometry_cache()
+	super.set_vial_art(texture)
+
+
+func _get_cached_boundary_offset(
+	rect: Rect2,
+	chamber_polygon: PackedVector2Array,
+	frame: Dictionary,
+	fill_units: float,
+	curve_depth: float,
+	offset_cache: Dictionary
+) -> float:
+	_ensure_precomputed_geometry_cache(rect)
+
+	var pour_channel_weight: float = _get_pouring_boundary_weight(fill_units)
+	var pour_wall_clearance: float = _get_pouring_boundary_clearance(fill_units)
+	var local_key: String = "%0.4f|%0.3f|%0.3f" % [
+		fill_units,
+		pour_channel_weight,
+		pour_wall_clearance
+	]
+	if offset_cache.has(local_key):
+		return float(offset_cache[local_key])
+
+	# Integer interfaces do not move while a colour above them drains.
+	# Reuse their gravity solution until the bottle crosses a tilt bucket.
+	var is_integer_boundary: bool = absf(fill_units - roundf(fill_units)) <= 0.0001
+	var persistent_key: String = "%s|%0.2f" % [local_key, curve_depth]
+	if is_integer_boundary and _integer_boundary_offset_cache.has(persistent_key):
+		var cached_offset: float = float(_integer_boundary_offset_cache[persistent_key])
+		offset_cache[local_key] = cached_offset
+		return cached_offset
+
+	var boundary_offset: float = super._get_cached_boundary_offset(
+		rect,
+		chamber_polygon,
+		frame,
+		fill_units,
+		curve_depth,
+		offset_cache
+	)
+	if is_integer_boundary:
+		_integer_boundary_offset_cache[persistent_key] = boundary_offset
+	return boundary_offset
+
+
+func _build_cached_liquid_band(
+	rect: Rect2,
+	chamber_polygon: PackedVector2Array,
+	bottom_boundary_polygon: PackedVector2Array,
+	frame: Dictionary,
+	top_offset_cache: Dictionary,
+	bottom_offset_cache: Dictionary,
+	bottom_units: float,
+	top_units: float,
+	liquid_color: Color,
+	is_surface: bool
+) -> Array[Dictionary]:
+	_ensure_precomputed_geometry_cache(rect)
+
+	var is_complete_band: bool = (
+		absf(bottom_units - roundf(bottom_units)) <= 0.0001
+		and absf(top_units - roundf(top_units)) <= 0.0001
+	)
+	if not is_complete_band:
+		return super._build_cached_liquid_band(
+			rect,
+			chamber_polygon,
+			bottom_boundary_polygon,
+			frame,
+			top_offset_cache,
+			bottom_offset_cache,
+			bottom_units,
+			top_units,
+			liquid_color,
+			is_surface
+		)
+
+	var cache_key: String = "%d|%d|%s|%d|%0.3f" % [
+		roundi(bottom_units),
+		roundi(top_units),
+		liquid_color.to_html(true),
+		int(is_surface),
+		_pour_visual_weight
+	]
+	if _complete_band_geometry_cache.has(cache_key):
+		var cached_bands: Array[Dictionary] = _complete_band_geometry_cache[cache_key]
+		return cached_bands
+
+	var built_bands: Array[Dictionary] = super._build_cached_liquid_band(
+		rect,
+		chamber_polygon,
+		bottom_boundary_polygon,
+		frame,
+		top_offset_cache,
+		bottom_offset_cache,
+		bottom_units,
+		top_units,
+		liquid_color,
+		is_surface
+	)
+	_complete_band_geometry_cache[cache_key] = built_bands
+	return built_bands
 
 
 func _should_redraw_liquid_each_frame() -> bool:
