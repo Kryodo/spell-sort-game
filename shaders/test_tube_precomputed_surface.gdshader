@@ -53,7 +53,8 @@ void vertex() {
 			// when the vial is tilted.
 			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
 			float lateral_envelope = exp(-pow(impact_distance / 0.52, 4.0)) * crown_envelope;
-			float lateral_spread = tanh((normalized_x - impact_state.z) / 0.075)
+			float lateral_direction = smoothstep(-0.15, 0.15, normalized_x - impact_state.z) * 2.0 - 1.0;
+			float lateral_spread = lateral_direction
 				* 1.25 * lateral_envelope * impact_state.x;
 			VERTEX += surface_tangent * lateral_spread;
 
