@@ -8,7 +8,13 @@ uniform vec4 impact_state = vec4(0.0, 0.0, 0.0, 0.0);
 void vertex() {
 	// UV.y marks the active meniscus, its clipped highlights, and the
 	// matching upper edge of the liquid body. All move as one continuous surface.
-	if (UV.y > 0.5) {
+	// Keep idle waves on the exposed ellipse and its highlights only. The
+	// active body's matching boundary (UV.y ~= 0.85) stays fixed at rest;
+	// it joins the same deformation only during the short splash event.
+	bool impact_active = impact_state.x > 0.001 && impact_state.y < impact_state.w;
+	bool exposed_ellipse = UV.y > 0.95;
+	bool connected_impact_boundary = UV.y > 0.8 && impact_active;
+	if (exposed_ellipse || connected_impact_boundary) {
 		float normalized_x = clamp(UV.x, -1.0, 1.0);
 		float edge_envelope = pow(max(0.0, 1.0 - normalized_x * normalized_x), 0.55);
 		float maximum_wave = 0.35 + liquid_state.y * 2.25 + abs(liquid_state.z) * 1.35;
@@ -19,7 +25,7 @@ void vertex() {
 
 		// The impact profile is applied to the exposed meniscus and its
 		// matching body boundary, never to the hidden lower colour surfaces.
-		if (UV.y > 0.8 && impact_state.x > 0.001 && impact_state.y < impact_state.w) {
+		if (connected_impact_boundary) {
 			float impact_age = max(impact_state.y, 0.0);
 			float impact_distance = abs(normalized_x - impact_state.z);
 			float settle = 1.0 - smoothstep(0.50, impact_state.w, impact_age);
