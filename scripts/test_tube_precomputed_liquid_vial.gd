@@ -84,7 +84,8 @@ class PourImpactEffectLayer extends Control:
 			_impact_color.b,
 			0.80 * fade
 		)
-		for side in [-1.0, 1.0]:
+		for side_index in range(2):
+			var side: float = -1.0 if side_index == 0 else 1.0
 			for point_index in range(_crest_points.size()):
 				var t: float = float(point_index) / float(_crest_points.size() - 1)
 				var lateral: float = side * lerpf(1.0, 10.0, t)
