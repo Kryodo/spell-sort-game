@@ -77,6 +77,17 @@ func set_preview(contents: Array, level: float) -> void:
 	_liquid_level = clampf(level, 0.0, float(CAPACITY))
 	queue_redraw()
 
+
+func _liquid_color_with_value_offset(color: Color, value_offset: float) -> Color:
+	# Adjust brightness in HSV so highlights retain the essence's saturation.
+	return Color.from_hsv(
+		color.h,
+		color.s,
+		clampf(color.v + value_offset, 0.0, 1.0),
+		color.a
+	)
+
+
 func set_pour_refraction_visible(_visible: bool) -> void:
 	# Optional vessel-specific optical detail; standard vessels have none.
 	pass
