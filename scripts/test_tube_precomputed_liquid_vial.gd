@@ -173,7 +173,7 @@ func _build_cached_liquid_band(
 		and absf(top_units - roundf(top_units)) <= 0.0001
 	)
 	if not is_complete_band:
-		return super._build_cached_liquid_band(
+		var live_bands: Array[Dictionary] = super._build_cached_liquid_band(
 			rect,
 			chamber_polygon,
 			bottom_boundary_polygon,
@@ -185,6 +185,7 @@ func _build_cached_liquid_band(
 			liquid_color,
 			is_surface
 		)
+		return _attach_surface_boundary_vertices(live_bands)
 
 	var cache_key: String = "%d|%d|%s|%d|%0.3f" % [
 		roundi(bottom_units),
@@ -209,10 +210,123 @@ func _build_cached_liquid_band(
 		liquid_color,
 		is_surface
 	)
+	built_bands = _attach_surface_boundary_vertices(built_bands)
 	for band in built_bands:
 		band["_precomputed_geometry_key"] = cache_key
 	_complete_band_geometry_cache[cache_key] = built_bands
 	return built_bands
+
+
+func _attach_surface_boundary_vertices(bands: Array[Dictionary]) -> Array[Dictionary]:
+	for band in bands:
+		var polygon: PackedVector2Array = band["polygon"]
+		var boundary: PackedVector2Array = band.get(
+			"surface_boundary",
+			PackedVector2Array()
+		)
+		var centre: Vector2 = band["surface_center"]
+		var tangent: Vector2 = band["surface_tangent"]
+		band["surface_boundary_points"] = _extract_surface_boundary_vertices(
+			polygon,
+			boundary,
+			centre,
+			tangent
+		)
+	return bands
+
+
+func _extract_surface_boundary_vertices(
+	polygon: PackedVector2Array,
+	boundary: PackedVector2Array,
+	centre: Vector2,
+	tangent: Vector2
+) -> PackedVector2Array:
+	var candidates: Array[Vector2] = []
+	if polygon.size() < 3 or boundary.size() < 2:
+		return PackedVector2Array()
+
+	for point in polygon:
+		if _distance_squared_to_polyline(point, boundary) > 0.01:
+			continue
+		var duplicate: bool = false
+		for candidate in candidates:
+			if candidate.distance_squared_to(point) <= 0.0001:
+				duplicate = true
+				break
+		if not duplicate:
+			candidates.append(point)
+
+	# Order the extracted, actual body vertices from left to right along the
+	# surface tangent. This keeps the cap's lower contour identical to the body.
+	for index in range(1, candidates.size()):
+		var value: Vector2 = candidates[index]
+		var value_projection: float = (value - centre).dot(tangent)
+		var insert_index: int = index - 1
+		while insert_index >= 0:
+			var previous_projection: float = (
+				(candidates[insert_index] - centre).dot(tangent)
+			)
+			if previous_projection <= value_projection:
+				break
+			candidates[insert_index + 1] = candidates[insert_index]
+			insert_index -= 1
+		candidates[insert_index + 1] = value
+
+	var result := PackedVector2Array()
+	for point in candidates:
+		result.append(point)
+	return result
+
+
+func _distance_squared_to_polyline(
+	point: Vector2,
+	polyline: PackedVector2Array
+) -> float:
+	var minimum_distance_squared: float = INF
+	for index in range(polyline.size() - 1):
+		var first: Vector2 = polyline[index]
+		var segment: Vector2 = polyline[index + 1] - first
+		var segment_length_squared: float = segment.length_squared()
+		if segment_length_squared <= 0.000001:
+			continue
+		var weight: float = clampf(
+			(point - first).dot(segment) / segment_length_squared,
+			0.0,
+			1.0
+		)
+		var closest_point: Vector2 = first + segment * weight
+		minimum_distance_squared = minf(
+			minimum_distance_squared,
+			point.distance_squared_to(closest_point)
+		)
+	return minimum_distance_squared
+
+
+func _get_aligned_surface_frame(band: Dictionary) -> Dictionary:
+	var centre: Vector2 = band["surface_center"]
+	var tangent: Vector2 = band["surface_tangent"]
+	var boundary: PackedVector2Array = band.get(
+		"surface_boundary_points",
+		PackedVector2Array()
+	)
+	if boundary.size() < 2:
+		return {
+			"centre": centre,
+			"radius_x": float(band["surface_radius_x"])
+		}
+
+	var minimum_projection: float = INF
+	var maximum_projection: float = -INF
+	for point in boundary:
+		var projection: float = (point - centre).dot(tangent)
+		minimum_projection = minf(minimum_projection, projection)
+		maximum_projection = maxf(maximum_projection, projection)
+
+	var centre_shift: float = (minimum_projection + maximum_projection) * 0.5
+	return {
+		"centre": centre + tangent * centre_shift,
+		"radius_x": maxf(0.0, (maximum_projection - minimum_projection) * 0.5)
+	}
 
 
 func _get_reference_liquid_area(
@@ -722,13 +836,24 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 	var active_surface: Dictionary = {}
 	for band_index in range(active_band_start, _cached_liquid_bands.size()):
 		var band: Dictionary = _cached_liquid_bands[band_index]
-		_append_precomputed_polygon(
-			band["polygon"],
-			band["vertex_colors"],
-			false
-		)
 		if bool(band["is_surface"]):
 			active_surface = band
+			var aligned_frame: Dictionary = _get_aligned_surface_frame(band)
+			_append_precomputed_polygon(
+				band["polygon"],
+				band["vertex_colors"],
+				false,
+				aligned_frame["centre"],
+				band["surface_tangent"],
+				float(aligned_frame["radius_x"]),
+				band["surface_boundary_points"]
+			)
+		else:
+			_append_precomputed_polygon(
+				band["polygon"],
+				band["vertex_colors"],
+				false
+			)
 
 	if not active_surface.is_empty():
 		_append_precomputed_surface(active_surface)
@@ -829,7 +954,8 @@ func _append_precomputed_polygon(
 	is_animated_surface: bool,
 	surface_centre: Vector2 = Vector2.ZERO,
 	surface_tangent: Vector2 = Vector2.RIGHT,
-	surface_radius_x: float = 1.0
+	surface_radius_x: float = 1.0,
+	animated_boundary_points: PackedVector2Array = PackedVector2Array()
 ) -> void:
 	if polygon.size() < 3 or vertex_colors.size() != polygon.size():
 		return
@@ -845,7 +971,13 @@ func _append_precomputed_polygon(
 		_mesh_vertices.append(point)
 		_mesh_colors.append(vertex_colors[point_index])
 
-		if is_animated_surface:
+		var animate_vertex: bool = is_animated_surface
+		if not animate_vertex and not animated_boundary_points.is_empty():
+			for boundary_point in animated_boundary_points:
+				if point.distance_squared_to(boundary_point) <= 0.0001:
+					animate_vertex = true
+					break
+		if animate_vertex:
 			var normalized_x: float = clampf(
 				(point - surface_centre).dot(surface_tangent) / maxf(1.0, surface_radius_x),
 				-1.0,
@@ -860,6 +992,16 @@ func _append_precomputed_polygon(
 
 
 func _append_precomputed_surface(band: Dictionary) -> void:
+	var boundary_points: PackedVector2Array = band.get(
+		"surface_boundary_points",
+		PackedVector2Array()
+	)
+	if boundary_points.size() >= 3:
+		_append_precomputed_shared_boundary_surface(band, boundary_points)
+		return
+
+	# Fallback for rare clipping cases where the polygon does not expose enough
+	# source-boundary vertices to construct a connected cap.
 	var centre: Vector2 = band["surface_center"]
 	var tangent: Vector2 = band["surface_tangent"]
 	var normal: Vector2 = band["surface_normal"]
@@ -868,8 +1010,6 @@ func _append_precomputed_surface(band: Dictionary) -> void:
 	if radius_x <= 4.0 or radius_y <= 0.0:
 		return
 
-	# Build the undeformed ellipse once. The shader adds the same small wave
-	# displacement used by the original renderer after the clipping is complete.
 	var surface_polygon := PackedVector2Array()
 	for sample_index in range(LIQUID_SURFACE_SAMPLES):
 		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
@@ -880,17 +1020,15 @@ func _append_precomputed_surface(band: Dictionary) -> void:
 		)
 
 	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
-		surface_polygon,
-		_cached_chamber_polygon
+		 surface_polygon,
+		 _cached_chamber_polygon
 	)
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = liquid_color.lightened(0.06)
-
 	for clipped_value in clipped_surfaces:
 		var clipped_surface: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
 		if clipped_surface.size() < 3:
 			continue
-
 		var surface_colors := PackedColorArray()
 		for point in clipped_surface:
 			var normalized_height: float = clampf(
@@ -914,41 +1052,72 @@ func _append_precomputed_surface(band: Dictionary) -> void:
 			radius_x
 		)
 
-	# Both edge ribbons use the same clipping as the reference renderer, but
-	# their polygons are built only when the cached liquid mesh changes.
-	var rear_edge := PackedVector2Array()
-	var front_edge := PackedVector2Array()
-	var half_samples: int = int(LIQUID_SURFACE_SAMPLES / 2)
-	for sample_index in range(half_samples + 1):
-		var t: float = float(sample_index) / float(half_samples)
-		var rear_angle: float = PI + PI * t
-		var front_angle: float = PI * t
-		rear_edge.append(
-			centre
-			+ tangent * (cos(rear_angle) * radius_x)
-			+ normal * (sin(rear_angle) * radius_y)
+
+func _append_precomputed_shared_boundary_surface(
+	band: Dictionary,
+	boundary_points: PackedVector2Array
+) -> void:
+	var surface_frame: Dictionary = _get_aligned_surface_frame(band)
+	var centre: Vector2 = surface_frame["centre"]
+	var tangent: Vector2 = band["surface_tangent"]
+	var normal: Vector2 = band["surface_normal"]
+	var radius_x: float = float(surface_frame["radius_x"])
+	var radius_y: float = float(band["surface_depth"])
+	if radius_x <= 4.0 or radius_y <= 0.0:
+		return
+
+	# The cap's lower contour is made from the body's actual clipped boundary
+	# vertices. Its upper contour keeps the existing elliptical depth/profile.
+	var surface_polygon := PackedVector2Array()
+	var surface_colors := PackedColorArray()
+	var upper_edge := PackedVector2Array()
+	var liquid_color: Color = band["fill_color"]
+	var surface_color: Color = liquid_color.lightened(0.06)
+
+	for point in boundary_points:
+		surface_polygon.append(point)
+		var normalized_x: float = clampf(
+			(point - centre).dot(tangent) / radius_x,
+			-1.0,
+			1.0
 		)
-		front_edge.append(
-			centre
-			+ tangent * (cos(front_angle) * radius_x)
-			+ normal * (sin(front_angle) * radius_y)
+		var ellipse_height: float = radius_y * sqrt(
+			maxf(0.0, 1.0 - normalized_x * normalized_x)
+		)
+		upper_edge.append(point - normal * ellipse_height)
+		var normalized_height: float = clampf(
+			(point - centre).dot(normal) / maxf(1.0, radius_y),
+			-1.0,
+			1.0
+		)
+		var front_weight: float = 0.5 + 0.5 * normalized_height
+		surface_colors.append(
+			surface_color.darkened(0.07).lerp(
+				surface_color.lightened(0.18),
+				front_weight
+			)
 		)
 
-	var liquid_alpha: float = float(band["liquid_alpha"])
-	var rear_color: Color = liquid_color.darkened(0.30)
-	rear_color.a = 0.42 * liquid_alpha
-	_append_precomputed_surface_ribbon(
-		rear_edge,
-		1.1,
-		rear_color,
-		centre,
-		tangent,
-		radius_x
-	)
-	_append_precomputed_surface_ribbon(
-		front_edge,
-		1.2,
-		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
+	for point_index in range(upper_edge.size() - 1, -1, -1):
+		var point: Vector2 = upper_edge[point_index]
+		surface_polygon.append(point)
+		var normalized_height: float = clampf(
+			(point - centre).dot(normal) / maxf(1.0, radius_y),
+			-1.0,
+			1.0
+		)
+		var front_weight: float = 0.5 + 0.5 * normalized_height
+		surface_colors.append(
+			surface_color.darkened(0.07).lerp(
+				surface_color.lightened(0.18),
+				front_weight
+			)
+		)
+
+	_append_precomputed_polygon(
+		surface_polygon,
+		surface_colors,
+		true,
 		centre,
 		tangent,
 		radius_x
