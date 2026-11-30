@@ -415,9 +415,9 @@ class AmbientAtmosphere extends Control:
 
 class BottleCompletionEffects extends Control:
 	const MOTE_COUNT := 4
-	const MOTE_DURATION := 1.08
-	const MOTE_STAGGER := 0.095
-	const ORBIT_TURNS := 1.35
+	const MOTE_DURATION := 1.18
+	const MOTE_STAGGER := 0.075
+	const ORBIT_TURNS := 1.55
 
 	var _bottles: Array = []
 	var _palette: Dictionary = {}
@@ -450,7 +450,7 @@ class BottleCompletionEffects extends Control:
 			essence,
 			Color(0.45, 0.78, 0.75, 1.0)
 		)
-		var mote_color: Color = essence_color.lerp(Color(0.92, 1.0, 0.97, 1.0), 0.38)
+		var mote_color: Color = essence_color.lerp(Color(0.92, 1.0, 0.97, 1.0), 0.24)
 		_animations.append({
 			"vial_index": vial_index,
 			"elapsed": 0.0,
@@ -493,7 +493,7 @@ class BottleCompletionEffects extends Control:
 			var centre_x: float = vial.position.x + vessel_rect.get_center().x
 			var base_y: float = vial.position.y + vessel_rect.position.y + vessel_rect.size.y * 0.90
 			var neck_y: float = vial.position.y + vessel_rect.position.y + vessel_rect.size.y * 0.13
-			var orbit_radius: float = vessel_rect.size.x * 0.42
+			var orbit_radius: float = vessel_rect.size.x * 0.46
 
 			for mote_index in range(MOTE_COUNT):
 				var delay: float = float(mote_index) * MOTE_STAGGER
@@ -513,21 +513,37 @@ class BottleCompletionEffects extends Control:
 				if fade <= 0.005:
 					continue
 
-				var radius: float = lerpf(0.95, 1.35, depth)
+				var radius: float = lerpf(1.30, 1.78, depth)
+				var trail_progress: float = maxf(0.0, progress - 0.042)
+				var trail_angle: float = (
+					trail_progress * TAU * ORBIT_TURNS
+					+ float(mote_index) * TAU * 0.25
+				)
+				var trail_position := Vector2(
+					centre_x + sin(trail_angle) * orbit_radius,
+					lerpf(base_y, neck_y, trail_progress)
+				)
+				draw_line(
+					trail_position,
+					position_value,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.62 * fade),
+					maxf(1.0, radius * 0.88),
+					true
+				)
 				draw_circle(
 					position_value,
-					radius * 3.0,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.13 * fade)
+					radius * 3.4,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.20 * fade)
 				)
 				draw_circle(
 					position_value,
 					radius,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.76 * fade)
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.94 * fade)
 				)
 				draw_circle(
-					position_value + Vector2(-0.3, -0.35),
-					0.48,
-					Color(1.0, 1.0, 0.96, 0.68 * fade)
+					position_value + Vector2(-0.35, -0.40),
+					0.58,
+					Color(1.0, 1.0, 0.97, 0.88 * fade)
 				)
 
 			# Two short travelling glints briefly catch the glass edges.
@@ -537,24 +553,39 @@ class BottleCompletionEffects extends Control:
 				1.0
 			)
 			var glint_travel: float = smoothstep(0.08, 0.92, glint_progress)
-			var glint_pulse: float = pow(maxf(0.0, sin(elapsed * 8.0 + 0.4)), 5.0)
+			var glint_pulse: float = pow(maxf(0.0, sin(elapsed * 8.6 + 0.4)), 2.0)
 			var glint_y: float = lerpf(base_y - 8.0, neck_y + 7.0, glint_travel)
-			var glint_alpha: float = 0.42 * glint_pulse
-			if glint_alpha > 0.01:
+			var glint_alpha: float = 0.86 * glint_pulse
+			if glint_alpha > 0.02:
 				var edge_offset: float = vessel_rect.size.x * 0.365
-				var glint_color := Color(0.94, 1.0, 0.98, glint_alpha)
+				var glint_color := Color(0.98, 1.0, 0.99, glint_alpha)
+				var glint_halo := Color(0.90, 1.0, 0.96, 0.24 * glint_pulse)
 				draw_line(
-					Vector2(centre_x - edge_offset - 1.0, glint_y + 4.0),
-					Vector2(centre_x - edge_offset + 0.5, glint_y - 4.0),
-					glint_color,
-					1.25,
+					Vector2(centre_x - edge_offset - 1.0, glint_y + 7.0),
+					Vector2(centre_x - edge_offset + 0.5, glint_y - 7.0),
+					glint_halo,
+					4.0,
 					true
 				)
 				draw_line(
-					Vector2(centre_x + edge_offset + 1.0, glint_y + 4.0),
-					Vector2(centre_x + edge_offset - 0.5, glint_y - 4.0),
+					Vector2(centre_x - edge_offset - 1.0, glint_y + 6.0),
+					Vector2(centre_x - edge_offset + 0.5, glint_y - 6.0),
 					glint_color,
-					1.25,
+					1.9,
+					true
+				)
+				draw_line(
+					Vector2(centre_x + edge_offset + 1.0, glint_y + 7.0),
+					Vector2(centre_x + edge_offset - 0.5, glint_y - 7.0),
+					glint_halo,
+					4.0,
+					true
+				)
+				draw_line(
+					Vector2(centre_x + edge_offset + 1.0, glint_y + 6.0),
+					Vector2(centre_x + edge_offset - 0.5, glint_y - 6.0),
+					glint_color,
+					1.9,
 					true
 				)
 
