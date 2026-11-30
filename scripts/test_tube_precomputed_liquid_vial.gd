@@ -14,7 +14,6 @@ class LiquidGeometryDiagnosticOverlay extends Node2D:
 
 	func configure(bottle: Control) -> void:
 		_bottle = bottle
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		z_index = 5
 		z_as_relative = true
 
@@ -48,7 +47,8 @@ class LiquidGeometryDiagnosticOverlay extends Node2D:
 
 		var endpoints: Array = diagnostic.get("gravity_endpoints", [])
 		for endpoint_value in endpoints:
-			draw_circle(endpoint_value, 2.8, Color(1.0, 0.86, 0.24, 1.0))
+			var endpoint: Vector2 = endpoint_value
+			draw_circle(endpoint, 2.8, Color(1.0, 0.86, 0.24, 1.0))
 
 
 
