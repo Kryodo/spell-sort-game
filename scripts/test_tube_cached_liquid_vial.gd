@@ -27,7 +27,7 @@ const REFLECTION_BRIDGE_RATIO := 0.035
 const CENTRE_SEED_SEARCH_RATIO := 0.12
 const LIQUID_SURFACE_SAMPLES := 48
 const LIQUID_SIDE_SAMPLES := 32
-const LIQUID_GLASS_CLEARANCE_PIXELS := 0.0
+const LIQUID_GLASS_CLEARANCE_PIXELS := 6.2
 const LIQUID_LAYER_REVEAL_MIN_AMOUNT := 0.04
 const LIQUID_APPEARANCE_FADE_LEVEL := 0.12
 const LIQUID_MIN_BAND_HEIGHT := 0.05
@@ -49,7 +49,6 @@ const POUR_WALL_CLEARANCE_BASE := 0.85
 const POUR_WALL_CLEARANCE_STEP := 0.75
 const LIQUID_GRAVITY_SOLVE_STEPS := 12
 const LIQUID_TILT_CACHE_EPSILON := 0.004
-const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 
 # The SVG is the sole source of glass highlights. This experiment draws no
 # inherited glass-reflection strokes over the new artwork.
@@ -1187,11 +1186,10 @@ func _get_liquid_gravity_frame(rect: Rect2, angle: float) -> Dictionary:
 	}
 
 
-func _build_gravity_half_plane(
+func _build_gravity_boundary_curve(
 	rect: Rect2,
 	frame: Dictionary,
 	offset: float,
-	keep_below: bool,
 	curve_depth: float,
 	pour_channel_weight: float = 0.0,
 	pour_wall_clearance: float = 0.0
@@ -1199,8 +1197,6 @@ func _build_gravity_half_plane(
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
-	var tangent_span: float = float(frame["tangent_span"])
-	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
 
 	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
@@ -1209,7 +1205,7 @@ func _build_gravity_half_plane(
 			frame,
 			sample_index
 		)
-		var u: float = tangent_distance / tangent_span
+		var u: float = tangent_distance / float(frame["tangent_span"])
 		var curve: float = curve_depth * maxf(0.0, 1.0 - u * u)
 		var normal_offset: float = offset + curve
 
@@ -1225,8 +1221,8 @@ func _build_gravity_half_plane(
 					frame,
 					tangent_distance
 				)
-				# Remain just inside the inner wall to avoid coincident polygon
-				# edges; lower colour opacity handles the final disappearance.
+				# Keep the optional pour taper identical for the body and its
+				# exposed meniscus attachment curve.
 				var target_wall_offset: float = wall_offset - pour_wall_clearance
 				normal_offset = lerpf(
 					normal_offset,
@@ -1239,6 +1235,31 @@ func _build_gravity_half_plane(
 			+ tangent * tangent_distance
 			+ normal * normal_offset
 		)
+
+	return boundary
+
+
+func _build_gravity_half_plane(
+	rect: Rect2,
+	frame: Dictionary,
+	offset: float,
+	keep_below: bool,
+	curve_depth: float,
+	pour_channel_weight: float = 0.0,
+	pour_wall_clearance: float = 0.0
+) -> PackedVector2Array:
+	var normal: Vector2 = frame["normal"]
+	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
+	var boundary: PackedVector2Array = _build_gravity_boundary_curve(
+		rect,
+		frame,
+		offset,
+		curve_depth,
+		pour_channel_weight,
+		pour_wall_clearance
+	)
+	if boundary.size() < 2:
+		return PackedVector2Array()
 
 	var half_plane := PackedVector2Array()
 	if keep_below:
@@ -1253,6 +1274,142 @@ func _build_gravity_half_plane(
 		half_plane.append(boundary[boundary.size() - 1] - normal * margin * 2.0)
 
 	return half_plane
+
+
+func _get_liquid_segment_intersection_parameter(
+	segment_start: Vector2,
+	segment_end: Vector2,
+	edge_start: Vector2,
+	edge_end: Vector2
+) -> float:
+	var segment_direction: Vector2 = segment_end - segment_start
+	var edge_direction: Vector2 = edge_end - edge_start
+	var denominator: float = segment_direction.cross(edge_direction)
+	if absf(denominator) <= 0.000001:
+		return -1.0
+
+	var relative_start: Vector2 = edge_start - segment_start
+	var segment_t: float = relative_start.cross(edge_direction) / denominator
+	var edge_t: float = relative_start.cross(segment_direction) / denominator
+	if (
+		segment_t < -0.00001
+		or segment_t > 1.00001
+		or edge_t < -0.00001
+		or edge_t > 1.00001
+	):
+		return -1.0
+	return clampf(segment_t, 0.0, 1.0)
+
+
+func _is_point_inside_or_on_liquid_polygon(
+	point: Vector2,
+	polygon: PackedVector2Array
+) -> bool:
+	if Geometry2D.is_point_in_polygon(point, polygon):
+		return true
+
+	# Polygon tests can classify a point exactly on an edge as outside.
+	# Treat that edge as part of the chamber so full-fill surfaces remain valid.
+	for edge_index in range(polygon.size()):
+		var edge_start: Vector2 = polygon[edge_index]
+		var edge_end: Vector2 = polygon[(edge_index + 1) % polygon.size()]
+		var edge: Vector2 = edge_end - edge_start
+		var edge_length_squared: float = edge.length_squared()
+		if edge_length_squared <= 0.000001:
+			continue
+		var along: float = clampf(
+			(point - edge_start).dot(edge) / edge_length_squared,
+			0.0,
+			1.0
+		)
+		var closest: Vector2 = edge_start + edge * along
+		if point.distance_squared_to(closest) <= 0.0025:
+			return true
+	return false
+
+
+func _get_liquid_polyline_length(points: PackedVector2Array) -> float:
+	var total_length: float = 0.0
+	for point_index in range(points.size() - 1):
+		total_length += points[point_index].distance_to(points[point_index + 1])
+	return total_length
+
+
+func _clip_gravity_boundary_to_chamber(
+	boundary_curve: PackedVector2Array,
+	chamber_polygon: PackedVector2Array
+) -> PackedVector2Array:
+	if boundary_curve.size() < 2 or chamber_polygon.size() < 3:
+		return PackedVector2Array()
+
+	# Clip the very same piecewise-linear curve used by the liquid half-plane.
+	# Intersections are solved on each segment instead of estimating the
+	# attachment endpoints with a separate inside/outside sampling pass.
+	var current_run := PackedVector2Array()
+	var best_run := PackedVector2Array()
+	var best_length: float = 0.0
+
+	for curve_index in range(boundary_curve.size() - 1):
+		var segment_start: Vector2 = boundary_curve[curve_index]
+		var segment_end: Vector2 = boundary_curve[curve_index + 1]
+		var cuts: Array = [0.0, 1.0]
+
+		for edge_index in range(chamber_polygon.size()):
+			var edge_start: Vector2 = chamber_polygon[edge_index]
+			var edge_end: Vector2 = chamber_polygon[(edge_index + 1) % chamber_polygon.size()]
+			var intersection_t: float = _get_liquid_segment_intersection_parameter(
+				segment_start,
+				segment_end,
+				edge_start,
+				edge_end
+			)
+			if intersection_t >= 0.0:
+				cuts.append(intersection_t)
+
+		cuts.sort()
+		var unique_cuts: Array = []
+		for cut_value in cuts:
+			var cut_t: float = float(cut_value)
+			if unique_cuts.is_empty() or absf(cut_t - float(unique_cuts.back())) > 0.00001:
+				unique_cuts.append(cut_t)
+
+		for cut_index in range(unique_cuts.size() - 1):
+			var start_t: float = float(unique_cuts[cut_index])
+			var end_t: float = float(unique_cuts[cut_index + 1])
+			if end_t - start_t <= 0.00001:
+				continue
+
+			var middle_t: float = (start_t + end_t) * 0.5
+			var middle_point: Vector2 = segment_start.lerp(segment_end, middle_t)
+			if _is_point_inside_or_on_liquid_polygon(middle_point, chamber_polygon):
+				var clipped_start: Vector2 = segment_start.lerp(segment_end, start_t)
+				var clipped_end: Vector2 = segment_start.lerp(segment_end, end_t)
+
+				if current_run.is_empty():
+					current_run.append(clipped_start)
+				elif current_run[current_run.size() - 1].distance_squared_to(clipped_start) > 0.0025:
+					var run_length: float = _get_liquid_polyline_length(current_run)
+					if run_length > best_length:
+						best_run = current_run.duplicate()
+						best_length = run_length
+					current_run.clear()
+					current_run.append(clipped_start)
+
+				if current_run[current_run.size() - 1].distance_squared_to(clipped_end) > 0.0001:
+					current_run.append(clipped_end)
+			elif not current_run.is_empty():
+				var run_length: float = _get_liquid_polyline_length(current_run)
+				if run_length > best_length:
+					best_run = current_run.duplicate()
+					best_length = run_length
+				current_run.clear()
+
+	if not current_run.is_empty():
+		var final_run_length: float = _get_liquid_polyline_length(current_run)
+		if final_run_length > best_length:
+			best_run = current_run.duplicate()
+
+	return best_run
 
 
 func _polygon_area(polygon: PackedVector2Array) -> float:
@@ -1648,21 +1805,46 @@ func _build_cached_liquid_band(
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
 	var tangent: Vector2 = frame["tangent"]
-	var tangent_range: Vector2 = _get_surface_tangent_range(
-		chamber_polygon,
+	var surface_curve: PackedVector2Array = _build_gravity_boundary_curve(
+		rect,
 		frame,
 		top_offset,
-		top_curve_depth
+		top_curve_depth,
+		top_channel_weight,
+		top_wall_clearance
 	)
-	var surface_radius_x: float = maxf(
-		0.0,
-		(tangent_range.y - tangent_range.x) * 0.5 - 1.5
+	var surface_boundary: PackedVector2Array = _clip_gravity_boundary_to_chamber(
+		surface_curve,
+		chamber_polygon
 	)
-	var surface_center: Vector2 = (
-		centre
-		+ tangent * ((tangent_range.x + tangent_range.y) * 0.5)
-		+ normal * (top_offset + top_curve_depth)
-	)
+	var min_surface_tangent: float = INF
+	var max_surface_tangent: float = -INF
+	for surface_point in surface_boundary:
+		var tangent_distance: float = (surface_point - centre).dot(tangent)
+		min_surface_tangent = minf(min_surface_tangent, tangent_distance)
+		max_surface_tangent = maxf(max_surface_tangent, tangent_distance)
+
+	var surface_radius_x: float = 0.0
+	var surface_center: Vector2 = centre
+	if surface_boundary.size() >= 2:
+		surface_radius_x = maxf(
+			0.0,
+			(max_surface_tangent - min_surface_tangent) * 0.5
+		)
+		var target_tangent: float = (min_surface_tangent + max_surface_tangent) * 0.5
+		surface_center = surface_boundary[int(surface_boundary.size() / 2)]
+		for surface_index in range(surface_boundary.size() - 1):
+			var first_point: Vector2 = surface_boundary[surface_index]
+			var second_point: Vector2 = surface_boundary[surface_index + 1]
+			var first_tangent: float = (first_point - centre).dot(tangent)
+			var second_tangent: float = (second_point - centre).dot(tangent)
+			if target_tangent >= first_tangent and target_tangent <= second_tangent:
+				var span: float = maxf(0.0001, second_tangent - first_tangent)
+				surface_center = first_point.lerp(
+					second_point,
+					clampf((target_tangent - first_tangent) / span, 0.0, 1.0)
+				)
+				break
 	var output_bands: Array[Dictionary] = []
 	for piece_index in range(render_pieces.size()):
 		var polygon: PackedVector2Array = render_pieces[piece_index]
@@ -1699,6 +1881,7 @@ func _build_cached_liquid_band(
 			"surface_tangent": tangent,
 			"surface_normal": normal,
 			"surface_radius_x": surface_radius_x,
+			"surface_boundary": surface_boundary,
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
 			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
@@ -1708,47 +1891,6 @@ func _build_cached_liquid_band(
 		})
 
 	return output_bands
-
-
-func _get_surface_tangent_range(
-	chamber_polygon: PackedVector2Array,
-	frame: Dictionary,
-	boundary_offset: float,
-	curve_depth: float
-) -> Vector2:
-	var centre: Vector2 = frame["centre"]
-	var tangent: Vector2 = frame["tangent"]
-	var normal: Vector2 = frame["normal"]
-	var tangent_span: float = float(frame["tangent_span"])
-	var first_inside: float = INF
-	var last_inside: float = -INF
-
-	# The surface line can cross the vessel away from its centre when the
-	# bottle is heavily tilted. Sample both directions instead of guessing
-	# the opening width from a single horizontal profile row.
-	for sample_index in range(LIQUID_SURFACE_EXTENT_SAMPLES + 1):
-		var distance: float = lerpf(
-			-tangent_span,
-			tangent_span,
-			float(sample_index) / float(LIQUID_SURFACE_EXTENT_SAMPLES)
-		)
-		var normalized_distance: float = distance / tangent_span
-		var curve: float = curve_depth * maxf(
-			0.0,
-			1.0 - normalized_distance * normalized_distance
-		)
-		var candidate: Vector2 = (
-			centre
-			+ tangent * distance
-			+ normal * (boundary_offset + curve + 0.25)
-		)
-		if Geometry2D.is_point_in_polygon(candidate, chamber_polygon):
-			first_inside = minf(first_inside, distance)
-			last_inside = maxf(last_inside, distance)
-
-	if first_inside == INF or last_inside <= first_inside:
-		return Vector2.ZERO
-	return Vector2(first_inside, last_inside)
 
 
 func _get_liquid_surface_wave(normalized_x: float) -> float:
@@ -1763,47 +1905,102 @@ func _get_liquid_surface_wave(normalized_x: float) -> float:
 	return (wave_one + wave_two) * edge_envelope
 
 
+func _build_liquid_surface_outer_edge(
+	surface_boundary: PackedVector2Array,
+	normal: Vector2,
+	radius_y: float,
+	animate: bool
+) -> PackedVector2Array:
+	var outer_edge := PackedVector2Array()
+	if surface_boundary.size() < 2:
+		return outer_edge
+
+	var denominator: float = float(maxi(1, surface_boundary.size() - 1))
+	for point_index in range(surface_boundary.size()):
+		var normalized_x: float = (
+			float(point_index) / denominator
+		) * 2.0 - 1.0
+		var ellipse_height: float = sqrt(
+			maxf(0.0, 1.0 - normalized_x * normalized_x)
+		) * radius_y
+		var wave: float = (
+			_get_liquid_surface_wave(normalized_x) * 0.20
+			if animate
+			else 0.0
+		)
+		# The shared gravity boundary is the fixed attachment edge. The
+		# raised half-ellipse extends opposite gravity, into the free space.
+		outer_edge.append(
+			surface_boundary[point_index]
+			- normal * ellipse_height
+			+ normal * wave
+		)
+	return outer_edge
+
+
+func _build_liquid_surface_cap_polygon(
+	surface_boundary: PackedVector2Array,
+	outer_edge: PackedVector2Array
+) -> PackedVector2Array:
+	var cap_polygon := PackedVector2Array()
+	if (
+		surface_boundary.size() < 2
+		or outer_edge.size() != surface_boundary.size()
+	):
+		return cap_polygon
+
+	for point in surface_boundary:
+		cap_polygon.append(point)
+	# Both endpoints are already present in the attachment edge.
+	for point_index in range(outer_edge.size() - 2, 0, -1):
+		cap_polygon.append(outer_edge[point_index])
+	return cap_polygon
+
+
 func _draw_cached_liquid_surface(band: Dictionary) -> void:
 	var centre: Vector2 = band["surface_center"]
 	var tangent: Vector2 = band["surface_tangent"]
 	var normal: Vector2 = band["surface_normal"]
 	var radius_x: float = float(band["surface_radius_x"])
 	var radius_y: float = float(band["surface_depth"])
-	if radius_x <= 4.0 or _cached_chamber_polygon.size() < 8:
+	var surface_boundary: PackedVector2Array = band["surface_boundary"]
+	if (
+		radius_x <= 4.0
+		or radius_y <= 0.0
+		or surface_boundary.size() < 3
+		or _cached_chamber_polygon.size() < 8
+	):
 		return
 
-	var surface_polygon := PackedVector2Array()
-	var liquid_color: Color = band["fill_color"]
-	var surface_color: Color = liquid_color.lightened(0.06)
-	for sample_index in range(LIQUID_SURFACE_SAMPLES):
-		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
-		var normalized_x: float = cos(angle)
-		var wave: float = _get_liquid_surface_wave(normalized_x) * 0.20
-		surface_polygon.append(
-			centre
-			+ tangent * (normalized_x * radius_x)
-			+ normal * (sin(angle) * radius_y + wave)
-		)
-
-	# The surface ellipse is clipped independently from its body. The body's
-	# polygon was already chamber-clipped, but the old full ellipse could escape
-	# through the shoulder or mouth when the bottle was tilted.
+	var outer_edge: PackedVector2Array = _build_liquid_surface_outer_edge(
+		surface_boundary,
+		normal,
+		radius_y,
+		true
+	)
+	var surface_polygon: PackedVector2Array = _build_liquid_surface_cap_polygon(
+		surface_boundary,
+		outer_edge
+	)
 	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
 		surface_polygon,
 		_cached_chamber_polygon
 	)
+	var liquid_color: Color = band["fill_color"]
+	var surface_color: Color = liquid_color.lightened(0.06)
+
 	for clipped_value in clipped_surfaces:
 		var clipped_surface: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
 		if clipped_surface.size() < 3:
 			continue
 		var surface_colours := PackedColorArray()
 		for point in clipped_surface:
-			var normalized_height: float = clampf(
-				(point - centre).dot(normal) / maxf(1.0, radius_y),
-				-1.0,
+			var outward_weight: float = clampf(
+				-(point - centre).dot(normal) / maxf(1.0, radius_y),
+				0.0,
 				1.0
 			)
-			var front_weight: float = 0.5 + 0.5 * normalized_height
+			var front_weight: float = 0.5 - 0.5 * outward_weight
 			surface_colours.append(
 				surface_color.darkened(0.07).lerp(
 					surface_color.lightened(0.18),
@@ -1812,35 +2009,12 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 			)
 		_draw_triangulated_liquid_polygon(clipped_surface, surface_colours)
 
-	var rear_edge := PackedVector2Array()
-	var front_edge := PackedVector2Array()
-	for sample_index in range(LIQUID_SURFACE_SAMPLES / 2 + 1):
-		var t: float = float(sample_index) / float(LIQUID_SURFACE_SAMPLES / 2)
-		var rear_angle: float = PI + PI * t
-		var front_angle: float = PI * t
-		rear_edge.append(
-			centre
-			+ tangent * (cos(rear_angle) * radius_x)
-			+ normal * (
-				sin(rear_angle) * radius_y
-				+ _get_liquid_surface_wave(cos(rear_angle)) * 0.20
-			)
-		)
-		front_edge.append(
-			centre
-			+ tangent * (cos(front_angle) * radius_x)
-			+ normal * (
-				sin(front_angle) * radius_y
-				+ _get_liquid_surface_wave(cos(front_angle)) * 0.20
-			)
-		)
-
 	var liquid_alpha: float = float(band["liquid_alpha"])
 	var rear_color: Color = liquid_color.darkened(0.30)
 	rear_color.a = 0.42 * liquid_alpha
-	_draw_clipped_surface_ribbon(rear_edge, 1.1, rear_color)
+	_draw_clipped_surface_ribbon(surface_boundary, 1.1, rear_color)
 	_draw_clipped_surface_ribbon(
-		front_edge,
+		outer_edge,
 		1.2,
 		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha)
 	)
