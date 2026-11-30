@@ -640,7 +640,7 @@ func _process(delta: float) -> void:
 	_update_liquid_mesh_transform()
 
 
-func trigger_pour_impact(_impact_color: Color = Color.WHITE, strength: float = 0.82) -> void:
+func trigger_pour_impact(strength: float = 0.82) -> void:
 	var rect := _get_vessel_rect()
 	if (
 		_liquid_geometry_dirty
