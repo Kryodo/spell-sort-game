@@ -85,11 +85,9 @@ func _draw_liquid(_rect: Rect2) -> void:
 	if _cached_liquid_bands.is_empty():
 		return
 
-	# Keep the small decorative bubble effects on the existing drawing path.
-	# The expensive clipped body, ellipses, and highlights are now a cached mesh.
-	var visible_layers: int = _get_visible_liquid_layer_count()
-	_draw_window_bubbles(rect, visible_layers)
-	_draw_surface_bubble_activity(rect)
+	# This first mesh pass intentionally omits the procedural window bubbles
+	# and surface-impact ripples. They remain intact in the reference renderer;
+	# excluding them here isolates the cost and appearance of cached liquid geometry.
 
 
 func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
