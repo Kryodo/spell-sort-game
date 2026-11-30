@@ -100,7 +100,7 @@ class PourImpactEffectLayer extends Control:
 		const DROP_LAUNCH_SPEEDS: Array[float] = [48.0, 57.0, 51.0]
 		const DROP_LATERAL_SPEEDS: Array[float] = [-19.0, 2.0, 18.0]
 		const DROP_DELAY: Array[float] = [0.0, 0.018, 0.036]
-		const DROP_GRAVITY := 178.0
+		const DROP_GRAVITY := 250.0
 		for drop_index in range(DROP_LAUNCH_SPEEDS.size()):
 			var age: float = _elapsed - DROP_DELAY[drop_index]
 			if age < 0.0 or age > 0.42:
