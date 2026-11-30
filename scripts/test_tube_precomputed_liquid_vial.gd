@@ -1109,14 +1109,14 @@ func _append_precomputed_splash_droplets(
 		var origin: Vector2 = (
 			centre
 			+ tangent * (normalized_x * radius_x)
-			+ normal * surface_height
+			- normal * surface_height
 		)
 		var droplet_polygon := PackedVector2Array([
-			origin + normal * (2.5 * size_scale),
-			origin + tangent * (0.78 * size_scale) + normal * (0.45 * size_scale),
-			origin + tangent * (0.88 * size_scale) - normal * (1.15 * size_scale),
-			origin - tangent * (0.88 * size_scale) - normal * (1.15 * size_scale),
-			origin - tangent * (0.78 * size_scale) + normal * (0.45 * size_scale)
+			origin - normal * (2.5 * size_scale),
+			origin + tangent * (0.78 * size_scale) - normal * (0.45 * size_scale),
+			origin + tangent * (0.88 * size_scale) + normal * (1.15 * size_scale),
+			origin - tangent * (0.88 * size_scale) + normal * (1.15 * size_scale),
+			origin - tangent * (0.78 * size_scale) - normal * (0.45 * size_scale)
 		])
 		var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(
 			droplet_polygon

@@ -25,7 +25,7 @@ void vertex() {
 			float outward_travel = 12.0 * flight_age + 48.0 * flight_age * flight_age;
 			float outward_direction = sign(UV.x - impact_state.z);
 			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
-			VERTEX += surface_normal * ballistic_height;
+			VERTEX -= surface_normal * ballistic_height;
 			VERTEX += surface_tangent * outward_direction * outward_travel;
 			splash_particle_alpha = launch * (
 				1.0 - smoothstep(0.25, 0.43, impact_age)
@@ -67,7 +67,7 @@ void vertex() {
 			) * crest_envelope;
 
 			// A brief inward contact dip precedes the outward liquid breakup.
-			float contact_cavity = -3.5
+			float contact_cavity = 3.5
 				* exp(-pow(relative_x / 0.12, 2.0))
 				* contact_pulse;
 
@@ -80,8 +80,8 @@ void vertex() {
 				* 0.32 * exp(-impact_age * 5.0);
 
 			wave_offset += (
-				irregular_splash
-				+ contact_cavity
+				contact_cavity
+				- irregular_splash
 				+ travelling_ripple
 			) * impact_state.x * settle;
 
