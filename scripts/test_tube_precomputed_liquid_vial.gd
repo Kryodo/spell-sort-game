@@ -814,8 +814,8 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 		_liquid_mesh_material.set_shader_parameter(
 			"pour_surface_radii",
 			Vector2(
-				float(active_surface["surface_radius_x"]) * 0.92,
-				float(active_surface["surface_depth"]) * 0.86
+				float(active_surface["surface_radius_x"]),
+				float(active_surface["surface_depth"])
 			)
 		)
 
@@ -1289,34 +1289,35 @@ func _append_precomputed_pour_droplet(
 	radius_y: float,
 	liquid_color: Color
 ) -> void:
-	# Two rounded droplets start either side of the incoming stream and
-	# separate outward from the central plume while remaining in the same mesh.
+	# Two round droplets peel outward from different points and follow distinct arcs.
 	const DROPLET_SEGMENTS := 12
-	const DROPLET_CENTER_X := -0.035
-	const DROPLET_OFFSET_X := 0.22
-	const DROPLET_RADII := [2.8, 2.45]
-	const DROPLET_SIDES := [-1.0, 1.0]
+	const DROPLET_START_X := [-0.24, 0.14]
+	const DROPLET_LANDING_X := [-0.54, 0.47]
+	const DROPLET_RADII := [2.9, 2.35]
 
 	for drop_index in range(2):
-		var side: float = float(DROPLET_SIDES[drop_index])
-		var normalized_x: float = DROPLET_CENTER_X + side * DROPLET_OFFSET_X
-		var mound_height: float = _get_pour_mound_height(normalized_x)
+		var start_x: float = float(DROPLET_START_X[drop_index])
+		var landing_x: float = float(DROPLET_LANDING_X[drop_index])
+		var mound_height: float = maxf(
+			0.90,
+			_get_pour_mound_height(start_x)
+		)
 		var drop_radius: float = float(DROPLET_RADII[drop_index])
 		var origin: Vector2 = (
 			centre
-			+ tangent * (normalized_x * radius_x)
+			+ tangent * (start_x * radius_x)
 			+ normal * (radius_y * 0.08 - mound_height - 1.6)
 		)
 		var vertex_offset: int = _mesh_vertices.size()
 		var droplet_color: Color = liquid_color.lightened(
 			0.16 + float(drop_index) * 0.045
 		)
+		var droplet_uv := Vector2(landing_x, 2.0 + start_x)
 
-		# Centre vertex plus a 12-sided perimeter gives a round droplet,
-		# rather than the pointed teardrop silhouette of the previous version.
+		# Centre vertex plus a 12-sided perimeter keeps each particle rounded.
 		_mesh_vertices.append(origin)
 		_mesh_colors.append(droplet_color)
-		_mesh_uvs.append(Vector2(side, 2.0))
+		_mesh_uvs.append(droplet_uv)
 
 		for segment_index in range(DROPLET_SEGMENTS):
 			var angle: float = TAU * float(segment_index) / float(DROPLET_SEGMENTS)
@@ -1327,7 +1328,7 @@ func _append_precomputed_pour_droplet(
 			)
 			_mesh_vertices.append(point)
 			_mesh_colors.append(droplet_color)
-			_mesh_uvs.append(Vector2(side, 2.0))
+			_mesh_uvs.append(droplet_uv)
 
 		for segment_index in range(DROPLET_SEGMENTS):
 			var current_ring: int = vertex_offset + 1 + segment_index

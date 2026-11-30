@@ -7,6 +7,18 @@ uniform vec4 pour_state = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec2 pour_surface_center = vec2(0.0, 0.0);
 uniform vec2 pour_surface_radii = vec2(1.0, 1.0);
 
+float get_pour_mound_height(float normalized_x) {
+	float left_t = smoothstep(-0.68, -0.52, normalized_x);
+	float right_t = 1.0 - smoothstep(0.48, 0.68, normalized_x);
+	float envelope = left_t * right_t;
+
+	float broad_base = 2.4 * exp(-pow(normalized_x / 0.76, 4.0));
+	float main_swell = 15.8 * exp(-pow((normalized_x + 0.035) / 0.46, 2.0));
+	float trailing_curl = 2.25 * exp(-pow((normalized_x - 0.26) / 0.30, 2.0));
+	float soft_dip = 1.05 * exp(-pow((normalized_x - 0.13) / 0.16, 2.0));
+	return max(0.90, (broad_base + main_swell + trailing_curl - soft_dip) * envelope);
+}
+
 varying float splash_particle_alpha;
 
 void vertex() {
@@ -15,25 +27,51 @@ void vertex() {
 	// Two round droplets peel away from either side of the incoming stream.
 	if (UV.y > 1.5) {
 		splash_particle_alpha = 0.0;
-		float side = sign(UV.x);
+		float start_x = UV.y - 2.0;
+		float landing_x = UV.x;
+		float side = sign(landing_x - start_x);
+
 		if (pour_state.x > 0.001) {
-			if (pour_state.z > 0.5) {
-				float progress = clamp(pour_state.y / 0.95, 0.0, 1.0);
-				float launch_delay = side < 0.0 ? 0.07 : 0.15;
-				float flight = clamp((progress - launch_delay) / 0.84, 0.0, 1.0);
-				float droplet_lift = 4.0 * 12.0 * flight * (1.0 - flight);
-				float outward_travel = 1.4 + 4.6 * flight;
-				float visibility = smoothstep(launch_delay, launch_delay + 0.12, progress);
-				vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
-				VERTEX -= surface_normal * droplet_lift;
-				VERTEX += surface_tangent * side * outward_travel;
-				splash_particle_alpha = visibility * pour_state.x;
-			} else {
-				// Keep the droplets just clear of the plume as they merge back in.
-				vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
-				VERTEX += surface_tangent * side * 6.0;
-				splash_particle_alpha = 0.90 * pour_state.w;
-			}
+			float launch_delay = side < 0.0 ? 0.055 : 0.19;
+			float flight_duration = side < 0.0 ? 0.82 : 0.90;
+			float flight = clamp(
+				(pour_state.y - launch_delay) / flight_duration,
+				0.0,
+				1.0
+			);
+			float activity = clamp(pour_state.x, 0.0, 1.0);
+			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
+
+			// Follow the same mound as it relaxes, then land on its current surface.
+			float start_height = get_pour_mound_height(start_x);
+			float landing_height = get_pour_mound_height(landing_x) * activity;
+			vec2 start_center = pour_surface_center
+				+ surface_tangent * (start_x * pour_surface_radii.x)
+				+ surface_normal * (
+					pour_surface_radii.y * 0.08 - start_height * activity - 1.6
+				);
+			vec2 landing_center = pour_surface_center
+				+ surface_tangent * (landing_x * pour_surface_radii.x)
+				+ surface_normal * (
+					pour_surface_radii.y * 0.08 - landing_height - 1.2
+				);
+
+			// The first droplet is higher and quicker; the second follows lower and later.
+			VERTEX += surface_normal * start_height * (1.0 - activity);
+			VERTEX += (landing_center - start_center) * flight;
+			float arc_height = side < 0.0 ? 11.5 : 9.3;
+			VERTEX -= surface_normal * (
+				4.0 * arc_height * flight * (1.0 - flight)
+			);
+
+			float takeoff = smoothstep(
+				launch_delay,
+				launch_delay + 0.07,
+				pour_state.y
+			);
+			float merge = 1.0 - smoothstep(0.97, 1.0, flight);
+			float phase_activity = max(pour_state.z, pour_state.w);
+			splash_particle_alpha = takeoff * merge * phase_activity;
 		}
 	} else if (UV.y > 1.4) {
 		// The expanding wave persists through the mound's settling phase.
@@ -45,9 +83,11 @@ void vertex() {
 		float radius = max(0.015, ripple_radius + ripple_width);
 		float angle = UV.x * TAU;
 		vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
+		float ripple_radius_x = pour_surface_radii.x * 0.92;
+		float ripple_radius_y = pour_surface_radii.y * 0.86;
 		VERTEX = pour_surface_center
-			+ surface_tangent * (cos(angle) * pour_surface_radii.x * radius)
-			+ surface_normal * (sin(angle) * pour_surface_radii.y * radius);
+			+ surface_tangent * (cos(angle) * ripple_radius_x * radius)
+			+ surface_normal * (sin(angle) * ripple_radius_y * radius);
 
 		float ripple_life = 1.0 - smoothstep(0.84, 1.0, ripple_progress);
 		float ripple_activity = max(pour_state.z, pour_state.w);
@@ -56,18 +96,7 @@ void vertex() {
 		// The mound is built above a centre chord inside the ellipse. It
 		// settles back into that chord when the stream stops.
 		float normalized_x = clamp(UV.x, -0.68, 0.68);
-		float left_t = smoothstep(-0.68, -0.52, normalized_x);
-		float right_t = 1.0 - smoothstep(0.48, 0.68, normalized_x);
-		float envelope = left_t * right_t;
-
-		float broad_base = 2.4 * exp(-pow(normalized_x / 0.76, 4.0));
-		float main_swell = 15.8 * exp(-pow((normalized_x + 0.035) / 0.46, 2.0));
-		float trailing_curl = 2.25 * exp(-pow((normalized_x - 0.26) / 0.30, 2.0));
-		float soft_dip = 1.05 * exp(-pow((normalized_x - 0.13) / 0.16, 2.0));
-		float mound_height = max(
-			0.90,
-			(broad_base + main_swell + trailing_curl - soft_dip) * envelope
-		);
+		float mound_height = get_pour_mound_height(normalized_x);
 
 		float progress = clamp(pour_state.y / 0.95, 0.0, 1.0);
 		VERTEX += surface_normal * mound_height * (1.0 - pour_state.x);
