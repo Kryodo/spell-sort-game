@@ -9,52 +9,8 @@ const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 )
 const REFERENCE_AREA_CURVE_SAMPLES := 48
 
-class LiquidGeometryDiagnosticOverlay extends Node2D:
-	var _bottle: Control
-
-	func configure(bottle: Control) -> void:
-		_bottle = bottle
-		z_index = 5
-		z_as_relative = true
-
-	func _draw() -> void:
-		if not is_instance_valid(_bottle):
-			return
-
-		var diagnostic: Dictionary = _bottle.call(
-			"_get_liquid_geometry_diagnostic_data"
-		)
-		if diagnostic.is_empty():
-			return
-
-		var ellipse_paths: Array = diagnostic.get("ellipse_paths", [])
-		for path_value in ellipse_paths:
-			var path: PackedVector2Array = path_value
-			if path.size() >= 2:
-				draw_polyline(path, Color(0.20, 0.88, 1.0, 0.98), 2.0, true)
-
-		var axis_paths: Array = diagnostic.get("axis_paths", [])
-		for path_value in axis_paths:
-			var path: PackedVector2Array = path_value
-			if path.size() >= 2:
-				draw_polyline(path, Color(1.0, 0.74, 0.18, 1.0), 1.8, true)
-
-		var gravity_paths: Array = diagnostic.get("gravity_paths", [])
-		for path_value in gravity_paths:
-			var path: PackedVector2Array = path_value
-			if path.size() >= 2:
-				draw_polyline(path, Color(1.0, 0.20, 0.38, 1.0), 2.4, true)
-
-		var endpoints: Array = diagnostic.get("gravity_endpoints", [])
-		for endpoint_value in endpoints:
-			var endpoint: Vector2 = endpoint_value
-			draw_circle(endpoint, 2.8, Color(1.0, 0.86, 0.24, 1.0))
-
-
-
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
-var _geometry_diagnostic_overlay: LiquidGeometryDiagnosticOverlay
 var _liquid_mesh_material: ShaderMaterial
 var _precomputed_mesh_dirty: bool = true
 var _precomputed_mesh_rect := Rect2()
@@ -110,11 +66,6 @@ func _ready() -> void:
 	_active_liquid_mesh_layer.material = _liquid_mesh_material
 	add_child(_active_liquid_mesh_layer)
 	move_child(_active_liquid_mesh_layer, 2)
-
-	_geometry_diagnostic_overlay = LiquidGeometryDiagnosticOverlay.new()
-	_geometry_diagnostic_overlay.name = "LiquidGeometryDiagnosticOverlay"
-	_geometry_diagnostic_overlay.configure(self)
-	add_child(_geometry_diagnostic_overlay)
 
 	_update_liquid_mesh_transform()
 
@@ -661,9 +612,6 @@ func _process(delta: float) -> void:
 
 
 func _draw_liquid(_rect: Rect2) -> void:
-	if is_instance_valid(_geometry_diagnostic_overlay):
-		_geometry_diagnostic_overlay.queue_redraw()
-
 	if _window_profile.size() < 8 or _visual_contents.is_empty() or _liquid_level <= 0.001:
 		if is_instance_valid(_liquid_mesh_layer):
 			_liquid_mesh_layer.mesh = null
@@ -702,91 +650,6 @@ func _draw_liquid(_rect: Rect2) -> void:
 	# This first mesh pass intentionally omits the procedural window bubbles
 	# and surface-impact ripples. They remain intact in the reference renderer;
 	# excluding them here isolates the cost and appearance of cached liquid geometry.
-
-
-func _get_liquid_geometry_diagnostic_data() -> Dictionary:
-	if _cached_liquid_bands.is_empty() or _cached_chamber_polygon.size() < 8:
-		return {}
-
-	var surface_band: Dictionary = {}
-	for band_value in _cached_liquid_bands:
-		var band: Dictionary = band_value
-		if bool(band["is_surface"]):
-			surface_band = band
-	if surface_band.is_empty():
-		return {}
-
-	var rect := _get_vessel_rect()
-	var frame: Dictionary = _get_liquid_gravity_frame(rect, _tilt)
-	var centre: Vector2 = surface_band["surface_center"]
-	var tangent: Vector2 = surface_band["surface_tangent"]
-	var normal: Vector2 = surface_band["surface_normal"]
-	var radius_x: float = float(surface_band["surface_radius_x"])
-	var radius_y: float = float(surface_band["surface_depth"])
-	if radius_x <= 0.0 or radius_y <= 0.0:
-		return {}
-
-	# Trace the existing ellipse exactly as authored, without adding any
-	# diagnostic-only deformation to the live liquid mesh.
-	var ellipse_outline := PackedVector2Array()
-	for sample_index in range(LIQUID_SURFACE_SAMPLES + 1):
-		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
-		ellipse_outline.append(
-			centre
-			+ tangent * (cos(angle) * radius_x)
-			+ normal * (sin(angle) * radius_y)
-		)
-	var clipped_ellipse_paths: Array = Geometry2D.intersect_polyline_with_polygon(
-		ellipse_outline,
-		_cached_chamber_polygon
-	)
-
-	# The ellipse's implicit attachment is its straight major-axis chord.
-	var ellipse_axis := PackedVector2Array([
-		centre - tangent * radius_x,
-		centre + tangent * radius_x
-	])
-	var clipped_axis_paths: Array = Geometry2D.intersect_polyline_with_polygon(
-		ellipse_axis,
-		_cached_chamber_polygon
-	)
-
-	# Reuse the exact gravity half-plane builder used for the real body.
-	# Its first LIQUID_BOUNDARY_SAMPLES + 1 vertices are the body surface curve;
-	# the remaining vertices only close the half-plane far outside the vessel.
-	var boundary_half_plane: PackedVector2Array = _build_gravity_half_plane(
-		rect,
-		frame,
-		float(surface_band["surface_boundary_offset"]),
-		true,
-		float(surface_band["surface_curve_depth"]),
-		_get_pouring_boundary_weight(_liquid_level),
-		_get_pouring_boundary_clearance(_liquid_level)
-	)
-	var gravity_curve := PackedVector2Array()
-	var curve_point_count: int = LIQUID_BOUNDARY_SAMPLES + 1
-	if boundary_half_plane.size() < curve_point_count:
-		return {}
-	for point_index in range(curve_point_count):
-		gravity_curve.append(boundary_half_plane[point_index])
-
-	var clipped_gravity_paths: Array = Geometry2D.intersect_polyline_with_polygon(
-		gravity_curve,
-		_cached_chamber_polygon
-	)
-	var gravity_endpoints: Array[Vector2] = []
-	for path_value in clipped_gravity_paths:
-		var path: PackedVector2Array = path_value
-		if path.size() >= 2:
-			gravity_endpoints.append(path[0])
-			gravity_endpoints.append(path[path.size() - 1])
-
-	return {
-		"ellipse_paths": clipped_ellipse_paths,
-		"axis_paths": clipped_axis_paths,
-		"gravity_paths": clipped_gravity_paths,
-		"gravity_endpoints": gravity_endpoints
-	}
 
 
 func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
@@ -1168,7 +1031,3 @@ func _update_liquid_mesh_transform() -> void:
 		_active_liquid_mesh_layer.rotation = _tilt
 		_active_liquid_mesh_layer.scale = Vector2(_draw_scale, _draw_scale)
 
-	if is_instance_valid(_geometry_diagnostic_overlay):
-		_geometry_diagnostic_overlay.position = mesh_position
-		_geometry_diagnostic_overlay.rotation = _tilt
-		_geometry_diagnostic_overlay.scale = Vector2(_draw_scale, _draw_scale)
