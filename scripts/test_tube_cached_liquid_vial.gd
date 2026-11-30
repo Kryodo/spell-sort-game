@@ -27,7 +27,7 @@ const REFLECTION_BRIDGE_RATIO := 0.035
 const CENTRE_SEED_SEARCH_RATIO := 0.12
 const LIQUID_SURFACE_SAMPLES := 48
 const LIQUID_SIDE_SAMPLES := 32
-const LIQUID_GLASS_CLEARANCE_PIXELS := 4.2
+const LIQUID_GLASS_CLEARANCE_PIXELS := 6.2
 const LIQUID_LAYER_REVEAL_MIN_AMOUNT := 0.04
 const LIQUID_APPEARANCE_FADE_LEVEL := 0.12
 const LIQUID_MIN_BAND_HEIGHT := 0.05
@@ -1187,10 +1187,11 @@ func _get_liquid_gravity_frame(rect: Rect2, angle: float) -> Dictionary:
 	}
 
 
-func _build_gravity_boundary_points(
+func _build_gravity_half_plane(
 	rect: Rect2,
 	frame: Dictionary,
 	offset: float,
+	keep_below: bool,
 	curve_depth: float,
 	pour_channel_weight: float = 0.0,
 	pour_wall_clearance: float = 0.0
@@ -1199,6 +1200,7 @@ func _build_gravity_boundary_points(
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var tangent_span: float = float(frame["tangent_span"])
+	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
 
 	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
@@ -1238,20 +1240,6 @@ func _build_gravity_boundary_points(
 			+ normal * normal_offset
 		)
 
-	return boundary
-
-
-func _build_half_plane_from_boundary(
-	rect: Rect2,
-	frame: Dictionary,
-	boundary: PackedVector2Array,
-	keep_below: bool
-) -> PackedVector2Array:
-	if boundary.size() < 2:
-		return PackedVector2Array()
-
-	var normal: Vector2 = frame["normal"]
-	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var half_plane := PackedVector2Array()
 	if keep_below:
 		for point in boundary:
@@ -1265,26 +1253,6 @@ func _build_half_plane_from_boundary(
 		half_plane.append(boundary[boundary.size() - 1] - normal * margin * 2.0)
 
 	return half_plane
-
-
-func _build_gravity_half_plane(
-	rect: Rect2,
-	frame: Dictionary,
-	offset: float,
-	keep_below: bool,
-	curve_depth: float,
-	pour_channel_weight: float = 0.0,
-	pour_wall_clearance: float = 0.0
-) -> PackedVector2Array:
-	var boundary: PackedVector2Array = _build_gravity_boundary_points(
-		rect,
-		frame,
-		offset,
-		curve_depth,
-		pour_channel_weight,
-		pour_wall_clearance
-	)
-	return _build_half_plane_from_boundary(rect, frame, boundary, keep_below)
 
 
 func _polygon_area(polygon: PackedVector2Array) -> float:
@@ -1612,19 +1580,14 @@ func _build_cached_liquid_band(
 		top_curve_depth,
 		top_offset_cache
 	)
-	var top_boundary: PackedVector2Array = _build_gravity_boundary_points(
+	var top_half_plane := _build_gravity_half_plane(
 		rect,
 		frame,
 		top_offset,
+		true,
 		top_curve_depth,
 		top_channel_weight,
 		top_wall_clearance
-	)
-	var top_half_plane := _build_half_plane_from_boundary(
-		rect,
-		frame,
-		top_boundary,
-		true
 	)
 	var clipped_polygons: Array = Geometry2D.intersect_polygons(
 		chamber_polygon,
@@ -1738,7 +1701,6 @@ func _build_cached_liquid_band(
 			"surface_radius_x": surface_radius_x,
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
-			"surface_boundary": top_boundary,
 			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
 			"is_layer_surface": piece_index == 0,
 			"is_surface": is_surface and piece_index == 0,
