@@ -413,134 +413,150 @@ class AmbientAtmosphere extends Control:
 		)
 
 
-class MouthEssenceMotes extends Control:
-	const MAX_MOTES_PER_VIAL := 3
+class BottleCompletionEffects extends Control:
+	const MOTE_COUNT := 4
+	const MOTE_DURATION := 1.08
+	const MOTE_STAGGER := 0.095
+	const ORBIT_TURNS := 1.35
 
 	var _bottles: Array = []
 	var _palette: Dictionary = {}
-	var _emit_timers: Array[float] = []
-	var _particles: Array[Dictionary] = []
-	var _time: float = 0.0
+	var _animations: Array[Dictionary] = []
 
 	func configure(bottles: Array, palette: Dictionary) -> void:
 		_bottles = bottles.duplicate()
 		_palette = palette.duplicate()
-		_emit_timers.clear()
-		_particles.clear()
-		for _index in range(_bottles.size()):
-			_emit_timers.append(randf_range(0.18, 1.1))
+		_animations.clear()
+		set_process(false)
 		queue_redraw()
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		set_process(true)
+		set_process(false)
 
-	func _process(delta: float) -> void:
-		_time += delta
-		_update_particles(delta)
+	func play_for_vial(vial_index: int, essence: String) -> void:
+		if vial_index < 0 or vial_index >= _bottles.size():
+			return
+		var vial_value: Variant = _bottles[vial_index]
+		if not is_instance_valid(vial_value):
+			return
 
-		for vial_index in range(_bottles.size()):
-			var vial_value: Variant = _bottles[vial_index]
-			if not is_instance_valid(vial_value):
-				continue
-			var vial := vial_value as Control
-			# Vials raised for dragging or pouring do not emit ambient motes.
-			if vial.z_index != 2:
-				continue
+		# A vial can have only one active completion flourish at a time.
+		for animation_index in range(_animations.size() - 1, -1, -1):
+			if int(_animations[animation_index]["vial_index"]) == vial_index:
+				_animations.remove_at(animation_index)
 
-			var contents: Array = vial.call("get_contents")
-			if contents.is_empty():
-				continue
-
-			_emit_timers[vial_index] = float(_emit_timers[vial_index]) - delta
-			if float(_emit_timers[vial_index]) <= 0.0:
-				if _count_vial_particles(vial_index) < MAX_MOTES_PER_VIAL:
-					_spawn_mote(vial_index, vial, String(contents.back()))
-				_emit_timers[vial_index] = randf_range(0.95, 1.65)
-
-		if not _particles.is_empty():
-			queue_redraw()
-
-	func _update_particles(delta: float) -> void:
-		for particle_index in range(_particles.size() - 1, -1, -1):
-			var particle: Dictionary = _particles[particle_index]
-			var life: float = maxf(0.0, float(particle["life"]) - delta)
-			var position_value: Vector2 = particle["position"]
-			var velocity: Vector2 = particle["velocity"]
-			position_value += velocity * delta
-			position_value.x += sin(
-				_time * float(particle["sway_speed"]) + float(particle["phase"])
-			) * 3.2 * delta
-			particle["position"] = position_value
-			particle["life"] = life
-
-			if life <= 0.0:
-				_particles.remove_at(particle_index)
-			else:
-				_particles[particle_index] = particle
-
-	func _count_vial_particles(vial_index: int) -> int:
-		var count := 0
-		for particle in _particles:
-			if int(particle["vial_index"]) == vial_index:
-				count += 1
-		return count
-
-	func _spawn_mote(vial_index: int, vial: Control, essence: String) -> void:
-		var pose: Vector2 = vial.call("get_pose")
-		var mouth: Vector2 = vial.call("get_mouth_position_in_parent", pose)
-		var lifetime := randf_range(0.95, 1.4)
 		var essence_color: Color = _palette.get(
 			essence,
 			Color(0.45, 0.78, 0.75, 1.0)
 		)
-		var mote_color: Color = essence_color.lerp(Color(0.88, 1.0, 0.96, 1.0), 0.32)
-
-		_particles.append({
+		var mote_color: Color = essence_color.lerp(Color(0.92, 1.0, 0.97, 1.0), 0.38)
+		_animations.append({
 			"vial_index": vial_index,
-			"position": mouth + Vector2(randf_range(-5.0, 5.0), -3.0),
-			"velocity": Vector2(randf_range(-6.0, 6.0), -randf_range(13.0, 22.0)),
-			"life": lifetime,
-			"lifetime": lifetime,
-			"radius": randf_range(0.8, 1.45),
-			"phase": randf_range(0.0, TAU),
-			"sway_speed": randf_range(1.0, 2.0),
+			"elapsed": 0.0,
 			"color": mote_color
 		})
+		set_process(true)
+		queue_redraw()
 
+	func _process(delta: float) -> void:
+		var total_duration: float = MOTE_DURATION + MOTE_STAGGER * float(MOTE_COUNT - 1)
+		for animation_index in range(_animations.size() - 1, -1, -1):
+			var animation: Dictionary = _animations[animation_index]
+			var elapsed: float = float(animation["elapsed"]) + delta
+			if elapsed >= total_duration:
+				_animations.remove_at(animation_index)
+			else:
+				animation["elapsed"] = elapsed
+				_animations[animation_index] = animation
+
+		if _animations.is_empty():
+			set_process(false)
 		queue_redraw()
 
 	func _draw() -> void:
-		for particle in _particles:
-			var life: float = float(particle["life"])
-			var lifetime: float = maxf(0.001, float(particle["lifetime"]))
-			var age_ratio: float = 1.0 - life / lifetime
-			var fade: float = sin(PI * clampf(age_ratio, 0.0, 1.0))
-			if fade <= 0.005:
+		for animation in _animations:
+			var vial_index: int = int(animation["vial_index"])
+			if vial_index < 0 or vial_index >= _bottles.size():
+				continue
+			var vial_value: Variant = _bottles[vial_index]
+			if not is_instance_valid(vial_value):
 				continue
 
-			var position_value: Vector2 = particle["position"]
-			var radius: float = float(particle["radius"])
-			var mote_color: Color = particle["color"]
-			var halo_color := Color(
-				mote_color.r,
-				mote_color.g,
-				mote_color.b,
-				0.12 * fade
+			var vial := vial_value as Control
+			var vessel_rect: Rect2 = vial.call("_get_vessel_rect")
+			if vessel_rect.size.x <= 0.0 or vessel_rect.size.y <= 0.0:
+				continue
+
+			var elapsed: float = float(animation["elapsed"])
+			var mote_color: Color = animation["color"]
+			var centre_x: float = vial.position.x + vessel_rect.get_center().x
+			var base_y: float = vial.position.y + vessel_rect.position.y + vessel_rect.size.y * 0.90
+			var neck_y: float = vial.position.y + vessel_rect.position.y + vessel_rect.size.y * 0.13
+			var orbit_radius: float = vessel_rect.size.x * 0.42
+
+			for mote_index in range(MOTE_COUNT):
+				var delay: float = float(mote_index) * MOTE_STAGGER
+				var progress: float = (elapsed - delay) / MOTE_DURATION
+				if progress <= 0.0 or progress >= 1.0:
+					continue
+
+				var angle: float = progress * TAU * ORBIT_TURNS + float(mote_index) * TAU * 0.25
+				var depth: float = 0.5 + 0.5 * cos(angle)
+				var position_value := Vector2(
+					centre_x + sin(angle) * orbit_radius,
+					lerpf(base_y, neck_y, progress)
+				)
+				var fade_in: float = smoothstep(0.0, 0.12, progress)
+				var fade_out: float = 1.0 - smoothstep(0.72, 1.0, progress)
+				var fade: float = fade_in * fade_out
+				if fade <= 0.005:
+					continue
+
+				var radius: float = lerpf(0.95, 1.35, depth)
+				draw_circle(
+					position_value,
+					radius * 3.0,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.13 * fade)
+				)
+				draw_circle(
+					position_value,
+					radius,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.76 * fade)
+				)
+				draw_circle(
+					position_value + Vector2(-0.3, -0.35),
+					0.48,
+					Color(1.0, 1.0, 0.96, 0.68 * fade)
+				)
+
+			# Two short travelling glints briefly catch the glass edges.
+			var glint_progress: float = clampf(
+				elapsed / (MOTE_DURATION + MOTE_STAGGER * float(MOTE_COUNT - 1)),
+				0.0,
+				1.0
 			)
-			var core_color := Color(
-				mote_color.r,
-				mote_color.g,
-				mote_color.b,
-				0.42 * fade
-			)
-			draw_circle(position_value, radius * 3.0, halo_color)
-			draw_circle(position_value, radius, core_color)
-			draw_circle(
-				position_value + Vector2(-radius * 0.25, -radius * 0.30),
-				maxf(0.45, radius * 0.28),
-				Color(1.0, 1.0, 0.94, 0.52 * fade)
-			)
+			var glint_travel: float = smoothstep(0.08, 0.92, glint_progress)
+			var glint_pulse: float = pow(maxf(0.0, sin(elapsed * 8.0 + 0.4)), 5.0)
+			var glint_y: float = lerpf(base_y - 8.0, neck_y + 7.0, glint_travel)
+			var glint_alpha: float = 0.42 * glint_pulse
+			if glint_alpha > 0.01:
+				var edge_offset: float = vessel_rect.size.x * 0.365
+				var glint_color := Color(0.94, 1.0, 0.98, glint_alpha)
+				draw_line(
+					Vector2(centre_x - edge_offset - 1.0, glint_y + 4.0),
+					Vector2(centre_x - edge_offset + 0.5, glint_y - 4.0),
+					glint_color,
+					1.25,
+					true
+				)
+				draw_line(
+					Vector2(centre_x + edge_offset + 1.0, glint_y + 4.0),
+					Vector2(centre_x + edge_offset - 0.5, glint_y - 4.0),
+					glint_color,
+					1.25,
+					true
+				)
 
 
 const VIAL_LEVELS := {
@@ -614,7 +630,7 @@ var _stream_indices: PackedInt32Array = PackedInt32Array()
 var _stream_glint: Line2D
 var _stream_drops: Array[Polygon2D] = []
 var _splash_ring: Line2D
-var _mouth_mote_layer: MouthEssenceMotes
+var _bottle_completion_effects: BottleCompletionEffects
 
 
 func _draw() -> void:
@@ -761,11 +777,11 @@ func _build_interface() -> void:
 
 	_build_stream_layers()
 
-	_mouth_mote_layer = MouthEssenceMotes.new()
-	_mouth_mote_layer.name = "MouthEssenceMotes"
-	_mouth_mote_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_mouth_mote_layer.z_index = 13
-	add_child(_mouth_mote_layer)
+	_bottle_completion_effects = BottleCompletionEffects.new()
+	_bottle_completion_effects.name = "BottleCompletionEffects"
+	_bottle_completion_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_bottle_completion_effects.z_index = 13
+	add_child(_bottle_completion_effects)
 	set_process(true)
 
 
@@ -1468,6 +1484,7 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 		).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	await return_tween.finished
 
+	var target_was_fully_sorted: bool = _is_fully_sorted_bottle(bottle_contents[target_index])
 	var next_source: Array = bottle_contents[source_index].duplicate()
 	var next_target: Array = bottle_contents[target_index].duplicate()
 	for _layer_index in range(_pour_amount):
@@ -1480,6 +1497,9 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	target.call("set_contents", next_target)
 	source.call("reset_motion")
 	target.call("trigger_slosh", 0.22)
+	if not target_was_fully_sorted and _is_fully_sorted_bottle(next_target):
+		if is_instance_valid(_bottle_completion_effects):
+			_bottle_completion_effects.play_for_vial(target_index, essence)
 	source.z_index = 2
 	target.call("set_feedback", false, false, false)
 
@@ -1505,6 +1525,16 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	else:
 		_set_status("Transfer complete. Watch the surface settle.")
 	_refresh_hud()
+
+
+func _is_fully_sorted_bottle(contents: Array) -> bool:
+	if contents.size() != CAPACITY:
+		return false
+	var essence: String = String(contents[0])
+	for layer in contents:
+		if String(layer) != essence:
+			return false
+	return true
 
 
 func _set_pour_progress(progress: float) -> void:
@@ -1777,8 +1807,8 @@ func _load_level() -> void:
 	super._load_level()
 	if is_instance_valid(_slot_surface):
 		_slot_surface.set_completion_state(round_complete, bottle_nodes, PALETTE)
-	if is_instance_valid(_mouth_mote_layer):
-		_mouth_mote_layer.configure(bottle_nodes, PALETTE)
+	if is_instance_valid(_bottle_completion_effects):
+		_bottle_completion_effects.configure(bottle_nodes, PALETTE)
 
 
 func _continue_from_completion() -> void:
