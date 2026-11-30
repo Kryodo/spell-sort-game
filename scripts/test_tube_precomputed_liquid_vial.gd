@@ -124,6 +124,7 @@ func _reset_pour_impact() -> void:
 func set_vial_art(texture: Texture2D) -> void:
 	_clear_precomputed_geometry_cache()
 	super.set_vial_art(texture)
+	_reset_pour_impact()
 
 
 func _get_cached_boundary_offset(
@@ -705,9 +706,8 @@ func _draw_liquid(_rect: Rect2) -> void:
 	if _cached_liquid_bands.is_empty():
 		return
 
-	# This first mesh pass intentionally omits the procedural window bubbles
-	# and surface-impact ripples. They remain intact in the reference renderer;
-	# excluding them here isolates the cost and appearance of cached liquid geometry.
+	# Procedural window bubbles remain omitted from this performance test.
+	# The impact response is now part of the active liquid boundary and meniscus shader.
 
 
 func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
