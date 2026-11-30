@@ -807,6 +807,17 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 			"surface_normal",
 			active_surface["surface_normal"]
 		)
+		_liquid_mesh_material.set_shader_parameter(
+			"pour_surface_center",
+			active_surface["surface_center"]
+		)
+		_liquid_mesh_material.set_shader_parameter(
+			"pour_surface_radii",
+			Vector2(
+				float(active_surface["surface_radius_x"]) * 0.92,
+				float(active_surface["surface_depth"]) * 0.86
+			)
+		)
 
 	_assign_precomputed_mesh(_active_liquid_mesh_layer)
 
@@ -1095,6 +1106,13 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 			radius_y,
 			surface_color
 		)
+		_append_precomputed_pour_ripple(
+			centre,
+			radius_x,
+			radius_y,
+			liquid_color,
+			liquid_alpha
+		)
 		_append_precomputed_pour_droplet(
 			centre,
 			tangent,
@@ -1106,40 +1124,21 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 
 
 func _get_pour_mound_height(normalized_x: float) -> float:
-	# A whipped-liquid profile: a broad attached foot with several soft,
-	# asymmetric folds and shallow valleys instead of one stretched crest.
-	var left_t: float = clampf((normalized_x + 0.90) / 0.22, 0.0, 1.0)
+	# One broad, asymmetric swell with a soft trailing curl. Keep the profile
+	# continuous: no separate peaks or deep valleys that read as mountains.
+	var left_t: float = clampf((normalized_x + 0.68) / 0.16, 0.0, 1.0)
 	left_t = left_t * left_t * (3.0 - 2.0 * left_t)
-	var right_t: float = clampf((0.90 - normalized_x) / 0.28, 0.0, 1.0)
+	var right_t: float = clampf((0.68 - normalized_x) / 0.20, 0.0, 1.0)
 	right_t = right_t * right_t * (3.0 - 2.0 * right_t)
 	var envelope: float = left_t * right_t
 
-	var broad_foot: float = 2.8 * exp(-pow(normalized_x / 0.75, 4.0))
-	var main_peak: float = 15.3 * exp(-pow((normalized_x + 0.13) / 0.155, 2.0))
-	var left_fold: float = 5.8 * exp(-pow((normalized_x + 0.43) / 0.11, 2.0))
-	var right_fold: float = 8.0 * exp(-pow((normalized_x - 0.10) / 0.12, 2.0))
-	var outer_curl: float = 3.8 * exp(-pow((normalized_x - 0.37) / 0.10, 2.0))
-	var left_valley: float = 2.1 * exp(-pow((normalized_x + 0.27) / 0.05, 2.0))
-	var middle_valley: float = 2.1 * exp(-pow((normalized_x + 0.015) / 0.045, 2.0))
-	var right_valley: float = 1.4 * exp(-pow((normalized_x - 0.245) / 0.045, 2.0))
-	var surface_irregularity: float = (
-		0.28
-		* sin(normalized_x * 18.0 + 0.7)
-		* exp(-pow(normalized_x / 0.55, 2.0))
-	)
+	var broad_base: float = 2.4 * exp(-pow(normalized_x / 0.76, 4.0))
+	var main_swell: float = 13.8 * exp(-pow((normalized_x + 0.035) / 0.46, 2.0))
+	var trailing_curl: float = 1.65 * exp(-pow((normalized_x - 0.26) / 0.30, 2.0))
+	var soft_dip: float = 0.85 * exp(-pow((normalized_x - 0.13) / 0.16, 2.0))
 	return maxf(
 		0.0,
-		(
-			broad_foot
-			+ main_peak
-			+ left_fold
-			+ right_fold
-			+ outer_curl
-			- left_valley
-			- middle_valley
-			- right_valley
-			+ surface_irregularity
-		) * envelope
+		(broad_base + main_swell + trailing_curl - soft_dip) * envelope
 	)
 
 
@@ -1155,9 +1154,9 @@ func _append_precomputed_pour_mound(
 	# one closed concave polygon. This avoids zero-length end caps at the
 	# places where the raised contour meets the base ellipse.
 	const MOUND_SEGMENTS := 40
-	const MOUND_LEFT := -0.90
-	const MOUND_RIGHT := 0.90
-	const MOUND_TOE_HEIGHT := 0.85
+	const MOUND_LEFT := -0.68
+	const MOUND_RIGHT := 0.68
+	const MOUND_TOE_HEIGHT := 0.90
 
 	var top_vertices := PackedVector2Array()
 	var base_vertices := PackedVector2Array()
@@ -1176,16 +1175,16 @@ func _append_precomputed_pour_mound(
 			_get_pour_mound_height(normalized_x)
 		)
 
-		top_vertices.append(
+		# The base chord crosses the middle of the ellipse, slightly
+		# toward its front half. The plume therefore grows out of the liquid
+		# surface itself instead of hiding behind its far edge.
+		var base_point: Vector2 = (
 			centre
 			+ tangent * (normalized_x * radius_x)
-			- normal * (ellipse_height + mound_height)
+			+ normal * (radius_y * 0.08)
 		)
-		base_vertices.append(
-			centre
-			+ tangent * (normalized_x * radius_x)
-			- normal * ellipse_height
-		)
+		top_vertices.append(base_point - normal * mound_height)
+		base_vertices.append(base_point)
 
 		var highlight_weight: float = clampf(mound_height / 18.0, 0.0, 1.0)
 		top_colors.append(
@@ -1193,7 +1192,7 @@ func _append_precomputed_pour_mound(
 		)
 
 		# Match the existing ellipse's upper-edge colour at the attached base.
-		var normalized_height: float = -ellipse_ratio
+		var normalized_height: float = 0.08
 		var front_weight: float = 0.5 + 0.5 * normalized_height
 		base_colors.append(
 			surface_color.darkened(0.07).lerp(
@@ -1235,6 +1234,53 @@ func _append_precomputed_pour_mound(
 		_mesh_indices.append(base_left)
 
 
+func _append_precomputed_pour_ripple(
+	centre: Vector2,
+	radius_x: float,
+	radius_y: float,
+	liquid_color: Color,
+	liquid_alpha: float
+) -> void:
+	# A thin expanding annulus is part of the active liquid mesh/material.
+	# Its vertices are repositioned over the surface ellipse by the shader.
+	const RIPPLE_SEGMENTS := 40
+	const INNER_MARKER := 1.42
+	const OUTER_MARKER := 1.48
+	var vertex_offset: int = _mesh_vertices.size()
+
+	var inner_color: Color = liquid_color.darkened(0.13)
+	inner_color.a *= 0.62 * liquid_alpha
+	var outer_color: Color = liquid_color.lightened(0.22)
+	outer_color.a *= 0.74 * liquid_alpha
+
+	for segment_index in range(RIPPLE_SEGMENTS):
+		var angle_ratio: float = float(segment_index) / float(RIPPLE_SEGMENTS)
+		_mesh_vertices.append(centre)
+		_mesh_colors.append(inner_color)
+		_mesh_uvs.append(Vector2(angle_ratio, INNER_MARKER))
+
+	for segment_index in range(RIPPLE_SEGMENTS):
+		var angle_ratio: float = float(segment_index) / float(RIPPLE_SEGMENTS)
+		_mesh_vertices.append(centre)
+		_mesh_colors.append(outer_color)
+		_mesh_uvs.append(Vector2(angle_ratio, OUTER_MARKER))
+
+	# Two triangles form each segment of the continuous ripple band.
+	for segment_index in range(RIPPLE_SEGMENTS):
+		var next_index: int = (segment_index + 1) % RIPPLE_SEGMENTS
+		var inner_current: int = vertex_offset + segment_index
+		var inner_next: int = vertex_offset + next_index
+		var outer_current: int = vertex_offset + RIPPLE_SEGMENTS + segment_index
+		var outer_next: int = vertex_offset + RIPPLE_SEGMENTS + next_index
+
+		_mesh_indices.append(inner_current)
+		_mesh_indices.append(inner_next)
+		_mesh_indices.append(outer_next)
+		_mesh_indices.append(inner_current)
+		_mesh_indices.append(outer_next)
+		_mesh_indices.append(outer_current)
+
+
 func _append_precomputed_pour_droplet(
 	centre: Vector2,
 	tangent: Vector2,
@@ -1248,14 +1294,11 @@ func _append_precomputed_pour_droplet(
 	const DROPLET_TIP_HEIGHT := 6.0
 	const PLUME_CENTER_X := -0.105
 	var normalized_x: float = PLUME_CENTER_X
-	var ellipse_height: float = sqrt(
-		maxf(0.0, 1.0 - normalized_x * normalized_x)
-	) * radius_y
 	var mound_height: float = _get_pour_mound_height(normalized_x)
 	var origin: Vector2 = (
 		centre
 		+ tangent * (normalized_x * radius_x)
-		- normal * (ellipse_height + mound_height)
+		+ normal * (radius_y * 0.08 - mound_height)
 	)
 	var droplet_polygon := PackedVector2Array([
 		origin - normal * DROPLET_TIP_HEIGHT,
