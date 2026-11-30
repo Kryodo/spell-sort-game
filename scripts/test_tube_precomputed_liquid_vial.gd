@@ -12,7 +12,7 @@ const REFERENCE_AREA_CURVE_SAMPLES := 48
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
 var _liquid_mesh_material: ShaderMaterial
-const POUR_SURFACE_RELEASE_DURATION := 0.24
+const POUR_SURFACE_RELEASE_DURATION := 0.56
 var _pour_surface_active: bool = false
 var _pour_surface_elapsed: float = 0.0
 var _pour_surface_release: float = 0.0
@@ -1133,9 +1133,9 @@ func _get_pour_mound_height(normalized_x: float) -> float:
 	var envelope: float = left_t * right_t
 
 	var broad_base: float = 2.4 * exp(-pow(normalized_x / 0.76, 4.0))
-	var main_swell: float = 13.8 * exp(-pow((normalized_x + 0.035) / 0.46, 2.0))
-	var trailing_curl: float = 1.65 * exp(-pow((normalized_x - 0.26) / 0.30, 2.0))
-	var soft_dip: float = 0.85 * exp(-pow((normalized_x - 0.13) / 0.16, 2.0))
+	var main_swell: float = 15.8 * exp(-pow((normalized_x + 0.035) / 0.46, 2.0))
+	var trailing_curl: float = 2.25 * exp(-pow((normalized_x - 0.26) / 0.30, 2.0))
+	var soft_dip: float = 1.05 * exp(-pow((normalized_x - 0.13) / 0.16, 2.0))
 	return maxf(
 		0.0,
 		(broad_base + main_swell + trailing_curl - soft_dip) * envelope
@@ -1243,15 +1243,15 @@ func _append_precomputed_pour_ripple(
 ) -> void:
 	# A thin expanding annulus is part of the active liquid mesh/material.
 	# Its vertices are repositioned over the surface ellipse by the shader.
-	const RIPPLE_SEGMENTS := 40
-	const INNER_MARKER := 1.42
-	const OUTER_MARKER := 1.48
+	const RIPPLE_SEGMENTS := 48
+	const INNER_MARKER := 1.41
+	const OUTER_MARKER := 1.49
 	var vertex_offset: int = _mesh_vertices.size()
 
-	var inner_color: Color = liquid_color.darkened(0.13)
-	inner_color.a *= 0.62 * liquid_alpha
-	var outer_color: Color = liquid_color.lightened(0.22)
-	outer_color.a *= 0.74 * liquid_alpha
+	var inner_color: Color = liquid_color.darkened(0.18)
+	inner_color.a *= 0.82 * liquid_alpha
+	var outer_color: Color = liquid_color.lightened(0.30)
+	outer_color.a *= 0.94 * liquid_alpha
 
 	for segment_index in range(RIPPLE_SEGMENTS):
 		var angle_ratio: float = float(segment_index) / float(RIPPLE_SEGMENTS)
@@ -1289,39 +1289,52 @@ func _append_precomputed_pour_droplet(
 	radius_y: float,
 	liquid_color: Color
 ) -> void:
-	# One larger central droplet rises from the top of the attached plume.
-	const DROPLET_HALF_WIDTH := 2.8
-	const DROPLET_TIP_HEIGHT := 6.0
-	const PLUME_CENTER_X := -0.105
-	var normalized_x: float = PLUME_CENTER_X
-	var mound_height: float = _get_pour_mound_height(normalized_x)
-	var origin: Vector2 = (
-		centre
-		+ tangent * (normalized_x * radius_x)
-		+ normal * (radius_y * 0.08 - mound_height)
-	)
-	var droplet_polygon := PackedVector2Array([
-		origin - normal * DROPLET_TIP_HEIGHT,
-		origin + tangent * 1.95 - normal * 2.9,
-		origin + tangent * DROPLET_HALF_WIDTH + normal * 0.65,
-		origin - tangent * DROPLET_HALF_WIDTH + normal * 0.65,
-		origin - tangent * 1.95 - normal * 2.9
-	])
-	var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(
-		droplet_polygon
-	)
-	if triangle_indices.is_empty():
-		return
+	# Two rounded droplets start either side of the incoming stream and
+	# separate outward from the central plume while remaining in the same mesh.
+	const DROPLET_SEGMENTS := 12
+	const DROPLET_CENTER_X := -0.035
+	const DROPLET_OFFSET_X := 0.22
+	const DROPLET_RADII := [2.8, 2.45]
+	const DROPLET_SIDES := [-1.0, 1.0]
 
-	var vertex_offset: int = _mesh_vertices.size()
-	var droplet_color: Color = liquid_color.lightened(0.17)
-	for point in droplet_polygon:
-		_mesh_vertices.append(point)
+	for drop_index in range(2):
+		var side: float = float(DROPLET_SIDES[drop_index])
+		var normalized_x: float = DROPLET_CENTER_X + side * DROPLET_OFFSET_X
+		var mound_height: float = _get_pour_mound_height(normalized_x)
+		var drop_radius: float = float(DROPLET_RADII[drop_index])
+		var origin: Vector2 = (
+			centre
+			+ tangent * (normalized_x * radius_x)
+			+ normal * (radius_y * 0.08 - mound_height - 1.6)
+		)
+		var vertex_offset: int = _mesh_vertices.size()
+		var droplet_color: Color = liquid_color.lightened(
+			0.16 + float(drop_index) * 0.045
+		)
+
+		# Centre vertex plus a 12-sided perimeter gives a round droplet,
+		# rather than the pointed teardrop silhouette of the previous version.
+		_mesh_vertices.append(origin)
 		_mesh_colors.append(droplet_color)
-		_mesh_uvs.append(Vector2(normalized_x, 2.0))
+		_mesh_uvs.append(Vector2(side, 2.0))
 
-	for index_value in triangle_indices:
-		_mesh_indices.append(vertex_offset + int(index_value))
+		for segment_index in range(DROPLET_SEGMENTS):
+			var angle: float = TAU * float(segment_index) / float(DROPLET_SEGMENTS)
+			var point: Vector2 = (
+				origin
+				+ tangent * (cos(angle) * drop_radius)
+				+ normal * (sin(angle) * drop_radius)
+			)
+			_mesh_vertices.append(point)
+			_mesh_colors.append(droplet_color)
+			_mesh_uvs.append(Vector2(side, 2.0))
+
+		for segment_index in range(DROPLET_SEGMENTS):
+			var current_ring: int = vertex_offset + 1 + segment_index
+			var next_ring: int = vertex_offset + 1 + ((segment_index + 1) % DROPLET_SEGMENTS)
+			_mesh_indices.append(vertex_offset)
+			_mesh_indices.append(current_ring)
+			_mesh_indices.append(next_ring)
 
 
 func _append_precomputed_surface_ribbon(
