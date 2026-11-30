@@ -9,10 +9,12 @@ const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 )
 
 var _liquid_mesh_layer: MeshInstance2D
+var _active_liquid_mesh_layer: MeshInstance2D
 var _liquid_mesh_material: ShaderMaterial
 var _precomputed_mesh_dirty: bool = true
 var _precomputed_mesh_rect := Rect2()
 var _precomputed_mesh_tilt: float = 999.0
+var _static_mesh_signature: String = ""
 
 var _mesh_vertices := PackedVector2Array()
 var _mesh_colors := PackedColorArray()
@@ -46,9 +48,18 @@ func _ready() -> void:
 	_liquid_mesh_layer.material = _liquid_mesh_material
 	add_child(_liquid_mesh_layer)
 
-	# Keep the liquid between the mouth-lip overlay and the full glass artwork.
-	# The mouth lip has z_index 6 and therefore remains in front of this mesh.
+	# The lower, completed colours occupy one persistent mesh. The live top
+	# colour is submitted afterwards so its surface remains in front.
 	move_child(_liquid_mesh_layer, 1)
+
+	_active_liquid_mesh_layer = MeshInstance2D.new()
+	_active_liquid_mesh_layer.name = "PrecomputedActiveLiquidMesh"
+	_active_liquid_mesh_layer.z_index = 0
+	_active_liquid_mesh_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_active_liquid_mesh_layer.material = _liquid_mesh_material
+	add_child(_active_liquid_mesh_layer)
+	move_child(_active_liquid_mesh_layer, 2)
+
 	_update_liquid_mesh_transform()
 
 
@@ -64,6 +75,7 @@ func _clear_precomputed_geometry_cache() -> void:
 	_complete_band_geometry_cache.clear()
 	_active_surface_solver_samples.clear()
 	_active_surface_solver_context.clear()
+	_static_mesh_signature = ""
 
 
 func _ensure_precomputed_geometry_cache(rect: Rect2) -> void:
@@ -187,6 +199,8 @@ func _build_cached_liquid_band(
 		liquid_color,
 		is_surface
 	)
+	for band in built_bands:
+		band["_precomputed_geometry_key"] = cache_key
 	_complete_band_geometry_cache[cache_key] = built_bands
 	return built_bands
 
@@ -528,6 +542,9 @@ func _draw_liquid(_rect: Rect2) -> void:
 		if is_instance_valid(_liquid_mesh_layer):
 			_liquid_mesh_layer.mesh = null
 			_liquid_mesh_layer.visible = false
+		if is_instance_valid(_active_liquid_mesh_layer):
+			_active_liquid_mesh_layer.mesh = null
+			_active_liquid_mesh_layer.visible = false
 		_precomputed_mesh_dirty = true
 		return
 
@@ -559,29 +576,75 @@ func _draw_liquid(_rect: Rect2) -> void:
 
 
 func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
-	_mesh_vertices.clear()
-	_mesh_colors.clear()
-	_mesh_uvs.clear()
-	_mesh_indices.clear()
-
 	if _cached_liquid_bands.is_empty() or _cached_chamber_polygon.size() < 8:
 		_liquid_mesh_layer.mesh = null
 		_liquid_mesh_layer.visible = false
+		_active_liquid_mesh_layer.mesh = null
+		_active_liquid_mesh_layer.visible = false
+		_static_mesh_signature = ""
 		_precomputed_mesh_dirty = false
 		_precomputed_mesh_rect = rect
 		_precomputed_mesh_tilt = _tilt
 		return
 
-	# 1. Draw each layer's surface behind the partition, as in the reference renderer.
-	for band_value in _cached_liquid_bands:
-		var band: Dictionary = band_value
-		if bool(band["is_layer_surface"]):
-			_append_precomputed_surface(band)
+	_ensure_precomputed_geometry_cache(rect)
 
-	# 2. Composite all coloured bodies from bottom to top.
+	# The first band marked as the exposed surface begins the live top colour
+	# group. Everything before it is complete and can stay in the base mesh.
+	var active_band_start: int = _cached_liquid_bands.size()
+	for band_index in range(_cached_liquid_bands.size()):
+		var band: Dictionary = _cached_liquid_bands[band_index]
+		if bool(band["is_surface"]):
+			active_band_start = band_index
+			break
+
+	var next_static_signature: String = "%d|%s|%s" % [
+		_geometry_cache_tilt_bucket,
+		str(rect.position),
+		str(rect.size)
+	]
+	for band_index in range(active_band_start):
+		var band: Dictionary = _cached_liquid_bands[band_index]
+		next_static_signature += "|" + String(
+			band.get("_precomputed_geometry_key", "uncached")
+		)
+
+	# Rebuild the lower mesh only when its completed colour groups change,
+	# the vessel changes size, or the bottle enters another tilt cache bucket.
+	if next_static_signature != _static_mesh_signature:
+		_mesh_vertices.clear()
+		_mesh_colors.clear()
+		_mesh_uvs.clear()
+		_mesh_indices.clear()
+
+		# Hidden layer ellipses are laid down first. The completed bodies
+		# composite over them from bottom to top, matching the original order.
+		for band_index in range(active_band_start):
+			var band: Dictionary = _cached_liquid_bands[band_index]
+			if bool(band["is_layer_surface"]):
+				_append_precomputed_surface(band)
+
+		for band_index in range(active_band_start):
+			var band: Dictionary = _cached_liquid_bands[band_index]
+			_append_precomputed_polygon(
+				band["polygon"],
+				band["vertex_colors"],
+				false
+			)
+
+		_assign_precomputed_mesh(_liquid_mesh_layer)
+		_static_mesh_signature = next_static_signature
+
+	# The top group is the only geometry that changes continuously as the
+	# fill level moves. Rebuild just that body and its exposed surface.
+	_mesh_vertices.clear()
+	_mesh_colors.clear()
+	_mesh_uvs.clear()
+	_mesh_indices.clear()
+
 	var active_surface: Dictionary = {}
-	for band_value in _cached_liquid_bands:
-		var band: Dictionary = band_value
+	for band_index in range(active_band_start, _cached_liquid_bands.size()):
+		var band: Dictionary = _cached_liquid_bands[band_index]
 		_append_precomputed_polygon(
 			band["polygon"],
 			band["vertex_colors"],
@@ -590,7 +653,6 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 		if bool(band["is_surface"]):
 			active_surface = band
 
-	# 3. Draw only the exposed surface in front of the liquid bodies.
 	if not active_surface.is_empty():
 		_append_precomputed_surface(active_surface)
 		_liquid_mesh_material.set_shader_parameter(
@@ -598,25 +660,30 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 			active_surface["surface_normal"]
 		)
 
-	if _mesh_indices.is_empty():
-		_liquid_mesh_layer.mesh = null
-		_liquid_mesh_layer.visible = false
-	else:
-		var arrays: Array = []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = _mesh_vertices
-		arrays[Mesh.ARRAY_COLOR] = _mesh_colors
-		arrays[Mesh.ARRAY_TEX_UV] = _mesh_uvs
-		arrays[Mesh.ARRAY_INDEX] = _mesh_indices
-
-		var precomputed_mesh := ArrayMesh.new()
-		precomputed_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		_liquid_mesh_layer.mesh = precomputed_mesh
-		_liquid_mesh_layer.visible = true
+	_assign_precomputed_mesh(_active_liquid_mesh_layer)
 
 	_precomputed_mesh_rect = rect
 	_precomputed_mesh_tilt = _tilt
 	_precomputed_mesh_dirty = false
+
+
+func _assign_precomputed_mesh(target_layer: MeshInstance2D) -> void:
+	if _mesh_indices.is_empty():
+		target_layer.mesh = null
+		target_layer.visible = false
+		return
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _mesh_vertices
+	arrays[Mesh.ARRAY_COLOR] = _mesh_colors
+	arrays[Mesh.ARRAY_TEX_UV] = _mesh_uvs
+	arrays[Mesh.ARRAY_INDEX] = _mesh_indices
+
+	var precomputed_mesh := ArrayMesh.new()
+	precomputed_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	target_layer.mesh = precomputed_mesh
+	target_layer.visible = true
 
 
 func _append_precomputed_polygon(
@@ -813,10 +880,16 @@ func _update_liquid_mesh_transform() -> void:
 		return
 
 	var pivot := Vector2(size.x * 0.5, size.y * 0.86)
-	_liquid_mesh_layer.position = (
+	var mesh_position: Vector2 = (
 		pivot
 		+ Vector2(0.0, -_lift)
 		- pivot.rotated(_tilt) * _draw_scale
 	)
+	_liquid_mesh_layer.position = mesh_position
 	_liquid_mesh_layer.rotation = _tilt
 	_liquid_mesh_layer.scale = Vector2(_draw_scale, _draw_scale)
+
+	if is_instance_valid(_active_liquid_mesh_layer):
+		_active_liquid_mesh_layer.position = mesh_position
+		_active_liquid_mesh_layer.rotation = _tilt
+		_active_liquid_mesh_layer.scale = Vector2(_draw_scale, _draw_scale)
