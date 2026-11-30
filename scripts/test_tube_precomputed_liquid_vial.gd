@@ -21,6 +21,12 @@ var _mesh_colors := PackedColorArray()
 var _mesh_uvs := PackedVector2Array()
 var _mesh_indices := PackedInt32Array()
 
+# Snapshot the active surface's static topology and attributes. When a later
+# update changes only positions, reuse its existing ArrayMesh vertex buffer.
+var _active_mesh_cached_colors := PackedColorArray()
+var _active_mesh_cached_uvs := PackedVector2Array()
+var _active_mesh_cached_indices := PackedInt32Array()
+
 # Completed colour bands remain unchanged while only the top band drains.
 # Cache them per small tilt bucket; the partial top band stays live.
 var _geometry_cache_tilt_bucket: int = 2147483647
@@ -76,6 +82,9 @@ func _clear_precomputed_geometry_cache() -> void:
 	_active_surface_solver_samples.clear()
 	_active_surface_solver_context.clear()
 	_static_mesh_signature = ""
+	_active_mesh_cached_colors.clear()
+	_active_mesh_cached_uvs.clear()
+	_active_mesh_cached_indices.clear()
 
 
 func _ensure_precomputed_geometry_cache(rect: Rect2) -> void:
@@ -545,6 +554,9 @@ func _draw_liquid(_rect: Rect2) -> void:
 		if is_instance_valid(_active_liquid_mesh_layer):
 			_active_liquid_mesh_layer.mesh = null
 			_active_liquid_mesh_layer.visible = false
+		_active_mesh_cached_colors.clear()
+		_active_mesh_cached_uvs.clear()
+		_active_mesh_cached_indices.clear()
 		_precomputed_mesh_dirty = true
 		return
 
@@ -668,10 +680,37 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 
 
 func _assign_precomputed_mesh(target_layer: MeshInstance2D) -> void:
+	var is_active_mesh: bool = target_layer == _active_liquid_mesh_layer
 	if _mesh_indices.is_empty():
 		target_layer.mesh = null
 		target_layer.visible = false
+		if is_active_mesh:
+			_active_mesh_cached_colors.clear()
+			_active_mesh_cached_uvs.clear()
+			_active_mesh_cached_indices.clear()
 		return
+
+	# A matching vertex layout can keep its existing GPU mesh. Only positions
+	# are uploaded in that case; any topology or attribute change takes the
+	# normal rebuild path below.
+	if is_active_mesh:
+		var existing_mesh: ArrayMesh = target_layer.mesh as ArrayMesh
+		if (
+			existing_mesh != null
+			and existing_mesh.get_surface_count() == 1
+			and existing_mesh.surface_get_array_len(0) == _mesh_vertices.size()
+			and existing_mesh.surface_get_array_index_len(0) == _mesh_indices.size()
+			and _active_mesh_cached_colors == _mesh_colors
+			and _active_mesh_cached_uvs == _mesh_uvs
+			and _active_mesh_cached_indices == _mesh_indices
+		):
+			existing_mesh.surface_update_vertex_region(
+				0,
+				0,
+				_mesh_vertices.to_byte_array()
+			)
+			target_layer.visible = true
+			return
 
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -680,10 +719,30 @@ func _assign_precomputed_mesh(target_layer: MeshInstance2D) -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = _mesh_uvs
 	arrays[Mesh.ARRAY_INDEX] = _mesh_indices
 
+	var mesh_flags: int = Mesh.ARRAY_FLAG_USE_2D_VERTICES
+	if is_active_mesh:
+		mesh_flags |= Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE
+
 	var precomputed_mesh := ArrayMesh.new()
-	precomputed_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	precomputed_mesh.add_surface_from_arrays(
+		Mesh.PRIMITIVE_TRIANGLES,
+		arrays,
+		[],
+		{},
+		mesh_flags
+	)
+	# Keep the bounds wide enough for all valid fills during in-place updates.
+	precomputed_mesh.custom_aabb = AABB(
+		Vector3(-16.0, -16.0, -1.0),
+		Vector3(size.x + 32.0, size.y + 32.0, 2.0)
+	)
 	target_layer.mesh = precomputed_mesh
 	target_layer.visible = true
+
+	if is_active_mesh:
+		_active_mesh_cached_colors = _mesh_colors.duplicate()
+		_active_mesh_cached_uvs = _mesh_uvs.duplicate()
+		_active_mesh_cached_indices = _mesh_indices.duplicate()
 
 
 func _append_precomputed_polygon(
