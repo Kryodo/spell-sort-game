@@ -11,6 +11,11 @@ const POUR_LOW_ANGLE_DEGREES := 98.0
 const POUR_BOTTLE_DIP_PIXELS := 7.0
 const TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
 
+# One dynamic stream mesh with transparent outer rails and a saturated centre.
+const STREAM_POINT_COUNT := 56
+const STREAM_RAIL_OFFSETS := [-1.45, -0.55, 0.0, 0.55, 1.45]
+const STREAM_RAIL_ALPHA := [0.0, 0.42, 0.96, 0.42, 0.0]
+
 
 class SlotMarkerSurface extends Control:
 	const COMPLETION_STAGGER := 0.115
@@ -599,9 +604,11 @@ var _pour_stream_active: bool = false
 var _pour_source_mouth_anchor: Vector2 = Vector2.ZERO
 var _pour_direction: float = 1.0
 
-var _stream_glow: Polygon2D
-var _stream_shape: Polygon2D
-var _stream_highlight: Line2D
+var _stream_shape: MeshInstance2D
+var _stream_mesh: ArrayMesh
+var _stream_vertices: PackedVector2Array = PackedVector2Array()
+var _stream_colors: PackedColorArray = PackedColorArray()
+var _stream_indices: PackedInt32Array = PackedInt32Array()
 var _stream_glint: Line2D
 var _stream_drops: Array[Polygon2D] = []
 var _splash_ring: Line2D
@@ -1410,15 +1417,18 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_pour_stream_active = true
 	if target.has_method("set_pour_surface_active"):
 		target.call("set_pour_surface_active", true, 0.82)
-	_stream_shape.color = Color(_pour_color.r, _pour_color.g, _pour_color.b, 1.0)
+	# Fix the vertex colours for this pour; subsequent frames only move vertices.
+	_stream_mesh = null
+	_stream_shape.mesh = null
+	_stream_vertices.resize(STREAM_POINT_COUNT * STREAM_RAIL_OFFSETS.size())
+	_stream_colors.clear()
+	_stream_indices.clear()
 	_stream_shape.visible = true
-	_stream_glow.visible = true
-	_stream_highlight.visible = true
-	_stream_glint.visible = true
+	_stream_glint.visible = not DEBUG_BARE_POUR_STREAM
 	_update_stream()
 	for drop in _stream_drops:
-		drop.visible = true
-	_splash_ring.visible = true
+		drop.visible = not DEBUG_BARE_POUR_STREAM
+	_splash_ring.visible = not DEBUG_BARE_POUR_STREAM
 
 	var pour_tween := create_tween()
 	pour_tween.tween_method(Callable(self, "_set_pour_progress"), 0.0, 1.0, 0.95).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -1432,8 +1442,6 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	target.call("set_front_mouth_lip_active", false)
 	target.z_index = target_original_z
 	_stream_shape.visible = false
-	_stream_glow.visible = false
-	_stream_highlight.visible = false
 	_stream_glint.visible = false
 	for drop in _stream_drops:
 		drop.visible = false
@@ -1542,41 +1550,30 @@ func _set_pour_progress(progress: float) -> void:
 
 
 func _build_stream_layers() -> void:
-	# Diagnostic mode deliberately creates only one rendering layer.
-	# The former glow, highlights, droplets and ripple are omitted completely.
-	_stream_shape = Polygon2D.new()
-	_stream_shape.name = "BarePourStream"
-	_stream_shape.color = Color.WHITE
+	# One dynamic ArrayMesh carries the full stream cross-section. Its vertex
+	# alpha falls toward both outer rails, replacing the separate glow polygon.
+	_stream_shape = MeshInstance2D.new()
+	_stream_shape.name = "PourStreamBody"
 	_stream_shape.z_index = 9
+	_stream_shape.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_stream_shape.visible = false
 	add_child(_stream_shape)
+	_stream_vertices.resize(STREAM_POINT_COUNT * STREAM_RAIL_OFFSETS.size())
 
-	# Keep the glow available as the only optional FX layer in bare-stream tests.
-	_stream_glow = Polygon2D.new()
-	_stream_glow.color = Color.WHITE
-	_stream_glow.z_index = 8
-	_stream_glow.visible = false
-	add_child(_stream_glow)
-
-	# Keep the thin highlight available as the next isolated FX layer.
-	_stream_highlight = Line2D.new()
-	_stream_highlight.width = 1.2
-	_stream_highlight.antialiased = true
-	_stream_highlight.default_color = Color(1.0, 1.0, 1.0, 0.62)
-	_stream_highlight.z_index = 10
-	_stream_highlight.visible = false
-	add_child(_stream_highlight)
-
-	# Keep the moving glint available for isolated testing.
+	# A short rounded glint travels along the stream; there is no permanent
+	# full-length white centre line.
 	_stream_glint = Line2D.new()
-	_stream_glint.width = 1.0
+	_stream_glint.width = 1.25
 	_stream_glint.antialiased = true
-	_stream_glint.default_color = Color(1.0, 1.0, 1.0, 0.88)
+	_stream_glint.joint_mode = Line2D.LINE_JOINT_ROUND
+	_stream_glint.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	_stream_glint.end_cap_mode = Line2D.LINE_CAP_ROUND
+	_stream_glint.default_color = Color(1.0, 1.0, 1.0, 0.52)
 	_stream_glint.z_index = 11
 	_stream_glint.visible = false
 	add_child(_stream_glint)
 
-	# Create droplets before the diagnostic early return so they can be tested alone.
+	# Keep the existing lightweight droplets and receiver ripple.
 	for index in range(3):
 		var drop := Polygon2D.new()
 		drop.polygon = PackedVector2Array([
@@ -1587,13 +1584,13 @@ func _build_stream_layers() -> void:
 			Vector2(-2.0, 3.0),
 			Vector2(-2.5, -0.5)
 		])
+		drop.antialiased = true
 		drop.color = Color(1.0, 1.0, 1.0, 0.82)
 		drop.z_index = 11
 		drop.visible = false
 		add_child(drop)
 		_stream_drops.append(drop)
 
-	# Keep the splash ring available for the final isolated FX test.
 	_splash_ring = Line2D.new()
 	_splash_ring.width = 1.8
 	_splash_ring.antialiased = true
@@ -1602,101 +1599,194 @@ func _build_stream_layers() -> void:
 	_splash_ring.visible = false
 	add_child(_splash_ring)
 
-	if DEBUG_BARE_POUR_STREAM:
-		return
-
 
 func _get_pour_stream_start(source: Control) -> Vector2:
 	if source.has_method("get_pour_outlet_position_in_parent"):
 		return source.call("get_pour_outlet_position_in_parent")
-	return source.call("get_mouth_position_in_parent", source.call("get_pose")) + Vector2(0.0, -4.0)
+	var pose: Vector2 = source.call("get_pose")
+	var outlet_direction: Vector2 = Vector2.UP.rotated(pose.y).normalized()
+	return source.call("get_mouth_position_in_parent", pose) + outlet_direction * 1.6
+
+
+func _get_stream_curve_controls(
+	source: Control,
+	start: Vector2,
+	finish: Vector2
+) -> PackedVector2Array:
+	var span: Vector2 = finish - start
+	var source_pose: Vector2 = source.call("get_pose")
+	var outlet_direction: Vector2 = Vector2.UP.rotated(source_pose.y).normalized()
+	var source_handle: float = clampf(span.length() * 0.22, 22.0, 48.0)
+	var arrival_handle: float = clampf(span.length() * 0.18, 20.0, 42.0)
+
+	# Follow the tilted mouth at takeoff, then approach the liquid on a
+	# downward tangent shaped by gravity.
+	var control_one: Vector2 = start + outlet_direction * source_handle
+	var control_two: Vector2 = finish - Vector2(span.x * 0.08, arrival_handle)
+	return PackedVector2Array([control_one, control_two])
+
+
+func _get_stream_half_width(t: float) -> float:
+	var fullness: float = pow(maxf(0.0, sin(PI * t)), 0.78)
+	var source_taper: float = lerpf(0.76, 1.0, smoothstep(0.0, 0.12, t))
+	var receiver_taper: float = lerpf(0.72, 1.0, 1.0 - smoothstep(0.82, 1.0, t))
+	var gentle_flow: float = 1.0 + 0.018 * sin(t * TAU * 1.25 + _pour_progress * PI)
+	return (1.35 + 2.55 * fullness) * source_taper * receiver_taper * gentle_flow
+
+
+func _create_stream_mesh() -> void:
+	_stream_colors.clear()
+	_stream_indices.clear()
+
+	var middle_color: Color = Color.from_hsv(
+		_pour_color.h,
+		_pour_color.s,
+		clampf(_pour_color.v + 0.035, 0.0, 1.0),
+		1.0
+	)
+	var core_color: Color = Color.from_hsv(
+		_pour_color.h,
+		_pour_color.s,
+		clampf(_pour_color.v + 0.075, 0.0, 1.0),
+		1.0
+	)
+	var rail_colors: Array[Color] = [
+		Color(_pour_color.r, _pour_color.g, _pour_color.b, 0.0),
+		Color(middle_color.r, middle_color.g, middle_color.b, float(STREAM_RAIL_ALPHA[1])),
+		Color(core_color.r, core_color.g, core_color.b, float(STREAM_RAIL_ALPHA[2])),
+		Color(middle_color.r, middle_color.g, middle_color.b, float(STREAM_RAIL_ALPHA[3])),
+		Color(_pour_color.r, _pour_color.g, _pour_color.b, 0.0)
+	]
+
+	for _point_index in range(STREAM_POINT_COUNT):
+		for rail_color in rail_colors:
+			_stream_colors.append(rail_color)
+
+	var rail_count: int = STREAM_RAIL_OFFSETS.size()
+	for segment_index in range(STREAM_POINT_COUNT - 1):
+		for rail_index in range(rail_count - 1):
+			var a: int = segment_index * rail_count + rail_index
+			var b: int = (segment_index + 1) * rail_count + rail_index
+			var c: int = (segment_index + 1) * rail_count + rail_index + 1
+			var d: int = segment_index * rail_count + rail_index + 1
+			_stream_indices.append(a)
+			_stream_indices.append(b)
+			_stream_indices.append(c)
+			_stream_indices.append(a)
+			_stream_indices.append(c)
+			_stream_indices.append(d)
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _stream_vertices
+	arrays[Mesh.ARRAY_COLOR] = _stream_colors
+	arrays[Mesh.ARRAY_INDEX] = _stream_indices
+
+	_stream_mesh = ArrayMesh.new()
+	_stream_mesh.add_surface_from_arrays(
+		Mesh.PRIMITIVE_TRIANGLES,
+		arrays,
+		[],
+		{},
+		Mesh.ARRAY_FLAG_USE_2D_VERTICES | Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE
+	)
+	_stream_mesh.custom_aabb = AABB(
+		Vector3(-16.0, -16.0, -1.0),
+		Vector3(size.x + 32.0, size.y + 32.0, 2.0)
+	)
+	_stream_shape.mesh = _stream_mesh
+
+
+func _update_stream_body_mesh(
+	start: Vector2,
+	control_one: Vector2,
+	control_two: Vector2,
+	finish: Vector2
+) -> void:
+	var rail_count: int = STREAM_RAIL_OFFSETS.size()
+	for sample_index in range(STREAM_POINT_COUNT):
+		var t: float = float(sample_index) / float(STREAM_POINT_COUNT - 1)
+		var centre: Vector2 = _get_stream_centre_point(
+			start,
+			control_one,
+			control_two,
+			finish,
+			t
+		)
+		var tangent: Vector2 = _get_stream_tangent(
+			control_one,
+			start,
+			control_two,
+			finish,
+			t
+		)
+		var normal := Vector2(-tangent.y, tangent.x)
+		var half_width: float = _get_stream_half_width(t)
+		for rail_index in range(rail_count):
+			var vertex_index: int = sample_index * rail_count + rail_index
+			_stream_vertices[vertex_index] = (
+				centre
+				+ normal * (half_width * float(STREAM_RAIL_OFFSETS[rail_index]))
+			)
+
+	if _stream_mesh == null:
+		_create_stream_mesh()
+	else:
+		# Stable topology uploads positions in-place; colour and index buffers stay put.
+		_stream_mesh.surface_update_vertex_region(
+			0,
+			0,
+			_stream_vertices.to_byte_array()
+		)
 
 
 func _update_stream() -> void:
 	if not _pour_stream_active or _pour_source < 0 or _pour_target < 0:
 		return
-	if DEBUG_BARE_POUR_STREAM:
-		_update_bare_stream()
-		return
 
 	var source: Control = bottle_nodes[_pour_source]
 	var target: Control = bottle_nodes[_pour_target]
-	# The stream begins just above the source lip. Its z-order is behind
-	# both vials, so the oblique mouth rims naturally occlude its ends.
 	var start: Vector2 = _get_pour_stream_start(source)
-	var finish: Vector2 = target.call("get_liquid_surface_position_in_parent")
+	var surface_contact: Vector2 = target.call("get_liquid_surface_position_in_parent")
+	# Extend a couple of pixels into the receiving liquid to avoid a flat-cut end.
+	var finish: Vector2 = surface_contact + Vector2(0.0, 2.2)
 	var span: Vector2 = finish - start
 	if span.length() < 1.0:
 		return
 
-	var horizontal_bend: float = clampf(span.x * 0.18, -42.0, 42.0)
-	var vertical_fall: float = maxf(28.0, span.y * 0.36)
-	var control_one := start + Vector2(horizontal_bend, vertical_fall * 0.28)
-	var control_two := finish - Vector2(horizontal_bend, -vertical_fall * 0.28)
+	var controls: PackedVector2Array = _get_stream_curve_controls(source, start, finish)
+	var control_one: Vector2 = controls[0]
+	var control_two: Vector2 = controls[1]
+	_update_stream_body_mesh(start, control_one, control_two, finish)
 
-	var centres := PackedVector2Array()
-	var left_glow := PackedVector2Array()
-	var right_glow := PackedVector2Array()
-	var left_edge := PackedVector2Array()
-	var right_edge := PackedVector2Array()
+	if DEBUG_BARE_POUR_STREAM:
+		return
 
-	var estimated_curve_length: float = (
-		start.distance_to(control_one)
-		+ control_one.distance_to(control_two)
-		+ control_two.distance_to(finish)
-	)
-	var point_count: int = clampi(ceili(estimated_curve_length / 7.0) + 1, 27, 112)
-
-	for index in range(point_count):
-		var t: float = float(index) / float(point_count - 1)
-		var point: Vector2 = _get_stream_centre_point(start, control_one, control_two, finish, t)
-		var tangent: Vector2 = _get_stream_tangent(control_one, start, control_two, finish, t)
-		var normal := Vector2(-tangent.y, tangent.x)
-		centres.append(point)
-		var pulse_width: float = sin(PI * t)
-		var irregularity: float = 0.94 + 0.06 * sin(t * 19.0)
-		var half_width: float = (0.85 + pulse_width * 3.0) * 1.28 * irregularity
-		left_edge.append(point + normal * half_width)
-		right_edge.append(point - normal * half_width)
-		left_glow.append(point + normal * half_width * 3.1)
-		right_glow.append(point - normal * half_width * 3.1)
-
-	var stream_polygon := PackedVector2Array()
-	for point in left_edge:
-		stream_polygon.append(point)
-	for index in range(right_edge.size() - 1, -1, -1):
-		stream_polygon.append(right_edge[index])
-
-	var glow_polygon := PackedVector2Array()
-	for point in left_glow:
-		glow_polygon.append(point)
-	for index in range(right_glow.size() - 1, -1, -1):
-		glow_polygon.append(right_glow[index])
-
-	_stream_glow.polygon = glow_polygon
-	_stream_glow.color = Color(_pour_color.r, _pour_color.g, _pour_color.b, 0.16 + 0.12 * sin(PI * _pour_progress))
-	_stream_shape.polygon = stream_polygon
-	_stream_shape.color = Color(_pour_color.r, _pour_color.g, _pour_color.b, 0.94)
-	_stream_highlight.points = centres
-	_stream_highlight.default_color = Color(1.0, 1.0, 1.0, 0.25 + 0.12 * sin(PI * _pour_progress))
+	# A short rounded specular glint travels along the stream. No permanent
+	# full-length white line is drawn.
 	var glint_progress: float = clampf(_pour_progress, 0.0, 1.0)
-	var glint_start: float = lerpf(0.08, 0.76, glint_progress)
-	var glint_end: float = minf(0.98, glint_start + 0.16)
+	var glint_start: float = lerpf(0.06, 0.78, glint_progress)
+	var glint_end: float = minf(0.96, glint_start + 0.14)
 	var glint_points := PackedVector2Array()
 	const GLINT_SAMPLES := 9
 	for index in range(GLINT_SAMPLES):
 		var glint_t: float = lerpf(glint_start, glint_end, float(index) / float(GLINT_SAMPLES - 1))
 		glint_points.append(_get_stream_centre_point(start, control_one, control_two, finish, glint_t))
 	_stream_glint.points = glint_points
-	_stream_glint.default_color = Color(1.0, 1.0, 1.0, 0.52 * sin(PI * glint_progress))
+	_stream_glint.default_color = Color(1.0, 1.0, 1.0, 0.46 * sin(PI * glint_progress))
 
 	for index in range(_stream_drops.size()):
 		var travel: float = clampf(_pour_progress * 1.5 - float(index) * 0.25, 0.0, 1.0)
-		var drop_position: Vector2 = start.bezier_interpolate(control_one, control_two, finish, travel)
+		var drop_position: Vector2 = _get_stream_centre_point(
+			start, control_one, control_two, finish, travel
+		)
 		var drop: Polygon2D = _stream_drops[index]
 		drop.position = drop_position
 		drop.rotation = atan2(span.y, span.x) + PI * 0.5
-		drop.scale = Vector2(0.75 + 0.25 * sin(PI * travel), 0.90 + 0.4 * sin(PI * travel))
+		drop.scale = Vector2(
+			0.75 + 0.25 * sin(PI * travel),
+			0.90 + 0.4 * sin(PI * travel)
+		)
 		drop.color = Color(1.0, 1.0, 1.0, 0.46 * sin(PI * travel))
 
 	var ring_radius: float = 4.5 + 13.0 * _pour_progress
@@ -1704,113 +1794,24 @@ func _update_stream() -> void:
 	var ring_points := PackedVector2Array()
 	for index in range(25):
 		var angle: float = TAU * float(index) / 24.0
-		ring_points.append(finish + Vector2(cos(angle) * ring_radius, sin(angle) * ring_radius * 0.42))
+		ring_points.append(
+			surface_contact + Vector2(cos(angle) * ring_radius, sin(angle) * ring_radius * 0.42)
+		)
 	_splash_ring.points = ring_points
 	_splash_ring.default_color = Color(1.0, 1.0, 1.0, ring_alpha)
 
 
 func _update_bare_stream() -> void:
-	# Rebuild only the bare ribbon from the current spout and receiver surface.
-	# No glows, highlights, droplets, ripples, opacity pulses, or layer changes
-	# are enabled, so this isolates whether moving geometry causes the flash.
+	# Diagnostic path: exercise only the same dynamic stream body.
+	if _pour_source < 0 or _pour_target < 0:
+		return
 	var source: Control = bottle_nodes[_pour_source]
 	var target: Control = bottle_nodes[_pour_target]
 	var start: Vector2 = _get_pour_stream_start(source)
-	var finish: Vector2 = target.call("get_liquid_surface_position_in_parent")
-	var span: Vector2 = finish - start
-	if span.length() < 1.0:
-		return
-
-	var horizontal_bend: float = clampf(span.x * 0.18, -42.0, 42.0)
-	var vertical_fall: float = maxf(28.0, span.y * 0.36)
-	var control_one := start + Vector2(horizontal_bend, vertical_fall * 0.28)
-	var control_two := finish - Vector2(horizontal_bend, -vertical_fall * 0.28)
-
-	var centres := PackedVector2Array()
-	var left_edge := PackedVector2Array()
-	var right_edge := PackedVector2Array()
-	var left_glow := PackedVector2Array()
-	var right_glow := PackedVector2Array()
-	const POINT_COUNT := 48
-	for index in range(POINT_COUNT):
-		var t: float = float(index) / float(POINT_COUNT - 1)
-		var point: Vector2 = start.bezier_interpolate(control_one, control_two, finish, t)
-		var tangent: Vector2 = _get_stream_tangent(control_one, start, control_two, finish, t)
-		var normal := Vector2(-tangent.y, tangent.x)
-		centres.append(point)
-		var half_width: float = 1.8 + 1.2 * sin(PI * t)
-		left_edge.append(point + normal * half_width)
-		right_edge.append(point - normal * half_width)
-		left_glow.append(point + normal * half_width * 3.1)
-		right_glow.append(point - normal * half_width * 3.1)
-
-	var polygon := PackedVector2Array()
-	for point in left_edge:
-		polygon.append(point)
-	for index in range(right_edge.size() - 1, -1, -1):
-		polygon.append(right_edge[index])
-
-	var glow_polygon := PackedVector2Array()
-	for point in left_glow:
-		glow_polygon.append(point)
-	for index in range(right_glow.size() - 1, -1, -1):
-		glow_polygon.append(right_glow[index])
-	_stream_glow.polygon = glow_polygon
-	_stream_glow.color = Color(
-		_pour_color.r,
-		_pour_color.g,
-		_pour_color.b,
-		0.16 + 0.12 * sin(PI * _pour_progress)
-	)
-
-	_stream_shape.polygon = polygon
-	_stream_shape.color = Color(_pour_color.r, _pour_color.g, _pour_color.b, 1.0)
-	_stream_highlight.points = centres
-	_stream_highlight.default_color = Color(
-		1.0,
-		1.0,
-		1.0,
-		0.25 + 0.12 * sin(PI * _pour_progress)
-	)
-
-	var glint_progress: float = clampf(_pour_progress, 0.0, 1.0)
-	var glint_start: float = lerpf(0.08, 0.76, glint_progress)
-	var glint_end: float = minf(0.98, glint_start + 0.16)
-	var glint_points := PackedVector2Array()
-	const GLINT_SAMPLES := 9
-	for index in range(GLINT_SAMPLES):
-		var glint_t: float = lerpf(
-			glint_start,
-			glint_end,
-			float(index) / float(GLINT_SAMPLES - 1)
-		)
-		glint_points.append(start.bezier_interpolate(control_one, control_two, finish, glint_t))
-	_stream_glint.points = glint_points
-	_stream_glint.default_color = Color(
-		1.0,
-		1.0,
-		1.0,
-		0.52 * sin(PI * glint_progress)
-	)
-
-	for index in range(_stream_drops.size()):
-		var travel: float = clampf(_pour_progress * 1.5 - float(index) * 0.25, 0.0, 1.0)
-		var drop_position: Vector2 = start.bezier_interpolate(control_one, control_two, finish, travel)
-		var drop: Polygon2D = _stream_drops[index]
-		drop.position = drop_position
-		drop.rotation = atan2(span.y, span.x) + PI * 0.5
-		drop.scale = Vector2(0.75 + 0.25 * sin(PI * travel), 0.90 + 0.4 * sin(PI * travel))
-		drop.color = Color(1.0, 1.0, 1.0, 0.46 * sin(PI * travel))
-
-	var ring_radius: float = 4.5 + 13.0 * _pour_progress
-	var ring_alpha: float = 0.16 * sin(PI * _pour_progress)
-	var ring_points := PackedVector2Array()
-	for index in range(25):
-		var angle: float = TAU * float(index) / 24.0
-		ring_points.append(finish + Vector2(cos(angle) * ring_radius, sin(angle) * ring_radius * 0.42))
-	_splash_ring.points = ring_points
-	_splash_ring.default_color = Color(1.0, 1.0, 1.0, ring_alpha)
-
+	var surface_contact: Vector2 = target.call("get_liquid_surface_position_in_parent")
+	var finish: Vector2 = surface_contact + Vector2(0.0, 2.2)
+	var controls: PackedVector2Array = _get_stream_curve_controls(source, start, finish)
+	_update_stream_body_mesh(start, controls[0], controls[1], finish)
 func _get_stream_centre_point(
 	start: Vector2,
 	control_one: Vector2,
