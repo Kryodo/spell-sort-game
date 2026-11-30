@@ -10,7 +10,7 @@ varying float splash_particle_alpha;
 void vertex() {
 	splash_particle_alpha = 1.0;
 
-	// One central droplet repeatedly lifts from the top of the pouring plume.
+	// One slightly larger central droplet lifts from the highest part of the mound.
 	if (UV.y > 1.5) {
 		splash_particle_alpha = 0.0;
 		if (pour_state.x > 0.001) {
@@ -34,6 +34,31 @@ void vertex() {
 			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
 			VERTEX += surface_tangent * (sin(pour_state.y * 8.0) * 0.55);
 		}
+	} else if (UV.y > 1.2) {
+		// Only the extra crest contour moves. The ellipse and body boundary stay put.
+		float normalized_x = clamp(UV.x, -0.90, 0.90);
+		float left_envelope = smoothstep(-0.90, -0.68, normalized_x);
+		float right_envelope = 1.0 - smoothstep(0.62, 0.90, normalized_x);
+		float envelope = left_envelope * right_envelope;
+
+		float main_peak = 13.2 * exp(-pow((normalized_x + 0.105) / 0.235, 2.0));
+		float left_shoulder = 3.2 * exp(-pow((normalized_x + 0.39) / 0.145, 2.0));
+		float right_shoulder = 5.0 * exp(-pow((normalized_x - 0.22) / 0.17, 2.0));
+		float shallow_notch = 1.8 * exp(-pow((normalized_x + 0.005) / 0.062, 2.0));
+		float surface_irregularity = 0.45 * sin(normalized_x * 19.0 + 0.7)
+			* exp(-pow(normalized_x / 0.55, 2.0));
+		float mound_height = max(
+			0.0,
+			(main_peak + left_shoulder + right_shoulder - shallow_notch + surface_irregularity)
+			* envelope
+		);
+
+		// The contour is real mesh geometry; this only animates its tiny
+		// settling movement and folds the mound back into the ellipse on release.
+		VERTEX += surface_normal * mound_height * (1.0 - pour_state.x);
+		float breathing = sin(pour_state.y * 7.0 + normalized_x * 4.0)
+			* 0.28 * envelope * pour_state.x;
+		VERTEX -= surface_normal * breathing;
 	} else if (UV.y > 0.5) {
 		float normalized_x = clamp(UV.x, -1.0, 1.0);
 		float edge_envelope = pow(max(0.0, 1.0 - normalized_x * normalized_x), 0.55);
@@ -43,46 +68,23 @@ void vertex() {
 		float wave_two = sin(liquid_state.x * 1.37 - normalized_x * 6.3) * secondary_wave;
 		float wave_offset = (wave_one + wave_two) * edge_envelope * 0.20;
 
-		// The incoming stream sustains an attached asymmetric mound.
-		// Its offset peak and uneven shoulder create a rounded, irregular plume.
-		if (UV.y > 0.8 && pour_state.x > 0.001) {
-			float pour_age = max(pour_state.y, 0.0);
-			float distance_from_center = abs(normalized_x);
-
-			float main_peak = exp(-pow((normalized_x + 0.045) / 0.12, 2.0)) * 12.0;
-			float left_curl = exp(-pow((normalized_x + 0.18) / 0.075, 2.0)) * 3.8;
-			float right_shoulder = exp(-pow((normalized_x - 0.11) / 0.14, 2.0)) * 4.4;
-			float trailing_notch = exp(-pow((normalized_x - 0.27) / 0.065, 2.0)) * 1.8;
-			float asymmetric_mound = main_peak + left_curl + right_shoulder - trailing_notch;
-			float soft_breathing = 0.96 + 0.04 * sin(pour_age * 8.5);
-			float surface_detail = sin(normalized_x * 48.0 + pour_age * 5.0)
-				* exp(-pow(distance_from_center / 0.34, 2.0)) * 0.24;
-
-			// A narrow ripple ring moves outward repeatedly while liquid pours in.
-			float ripple_age = mod(pour_age, 0.68);
-			float ripple_front = ripple_age * 0.78;
-			float ripple_band = exp(-pow((distance_from_center - ripple_front) / 0.045, 2.0));
-			float ripple_trough = exp(-pow((distance_from_center - ripple_front - 0.065) / 0.055, 2.0));
-			float travelling_ripple = (ripple_band - 0.34 * ripple_trough)
-				* 0.95 * exp(-ripple_age * 1.5);
-
-			wave_offset -= (
-				asymmetric_mound * soft_breathing
-				+ surface_detail
-				+ travelling_ripple
-			) * pour_state.x;
-
-			// Keep the flanks slightly uneven rather than raising a uniform ridge.
-			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
-			float lateral_spread = sign(normalized_x + 0.02)
-				* exp(-pow(distance_from_center / 0.34, 4.0))
-				* 0.42 * pour_state.x;
-			VERTEX += surface_tangent * lateral_spread;
+		// A low ripple travels outward across the undistorted receiving surface.
+		if (pour_state.x > 0.001) {
+			float ripple_age = mod(pour_state.y, 0.74);
+			float ripple_front = ripple_age * 0.92;
+			float ripple_distance = abs(normalized_x + 0.105);
+			float ripple_crest = exp(-pow((ripple_distance - ripple_front) / 0.060, 2.0));
+			float ripple_trough = exp(-pow((ripple_distance - ripple_front - 0.085) / 0.070, 2.0));
+			float travelling_ripple = (
+				ripple_crest - 0.34 * ripple_trough
+			) * 0.72 * exp(-ripple_age * 1.35);
+			wave_offset -= travelling_ripple * pour_state.x;
 		}
 
 		VERTEX += surface_normal * wave_offset;
 	}
 }
+
 void fragment() {
 	COLOR = COLOR;
 	COLOR.a *= splash_particle_alpha;

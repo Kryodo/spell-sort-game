@@ -1087,6 +1087,14 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	)
 
 	if pour_effect_enabled:
+		_append_precomputed_pour_mound(
+			centre,
+			tangent,
+			normal,
+			radius_x,
+			radius_y,
+			surface_color
+		)
 		_append_precomputed_pour_droplet(
 			centre,
 			tangent,
@@ -1095,6 +1103,113 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 			radius_y,
 			liquid_color
 		)
+
+
+func _get_pour_mound_height(normalized_x: float) -> float:
+	# A broad, soft-sided asymmetric liquid plume: one main rise, a lower
+	# shoulder on either side, and a shallow irregular dip between them.
+	var left_t: float = clampf((normalized_x + 0.90) / 0.22, 0.0, 1.0)
+	left_t = left_t * left_t * (3.0 - 2.0 * left_t)
+	var right_t: float = clampf((0.90 - normalized_x) / 0.28, 0.0, 1.0)
+	right_t = right_t * right_t * (3.0 - 2.0 * right_t)
+	var envelope: float = left_t * right_t
+
+	var main_peak: float = 13.2 * exp(-pow((normalized_x + 0.105) / 0.235, 2.0))
+	var left_shoulder: float = 3.2 * exp(-pow((normalized_x + 0.39) / 0.145, 2.0))
+	var right_shoulder: float = 5.0 * exp(-pow((normalized_x - 0.22) / 0.17, 2.0))
+	var shallow_notch: float = 1.8 * exp(-pow((normalized_x + 0.005) / 0.062, 2.0))
+	var surface_irregularity: float = (
+		0.45
+		* sin(normalized_x * 19.0 + 0.7)
+		* exp(-pow(normalized_x / 0.55, 2.0))
+	)
+	return maxf(
+		0.0,
+		(main_peak + left_shoulder + right_shoulder - shallow_notch + surface_irregularity)
+		* envelope
+	)
+
+
+func _append_precomputed_pour_mound(
+	centre: Vector2,
+	tangent: Vector2,
+	normal: Vector2,
+	radius_x: float,
+	radius_y: float,
+	surface_color: Color
+) -> void:
+	# This is actual filled liquid geometry attached to the top boundary of
+	# the ellipse, not a displacement of the existing surface vertices.
+	const MOUND_SEGMENTS := 24
+	const MOUND_LEFT := -0.90
+	const MOUND_RIGHT := 0.90
+
+	var mound_polygon := PackedVector2Array()
+	var mound_colors := PackedColorArray()
+	var mound_uvs := PackedVector2Array()
+
+	# Raised contour, sampled smoothly from left to right.
+	for sample_index in range(MOUND_SEGMENTS + 1):
+		var t: float = float(sample_index) / float(MOUND_SEGMENTS)
+		var normalized_x: float = lerpf(MOUND_LEFT, MOUND_RIGHT, t)
+		var ellipse_height: float = sqrt(
+			maxf(0.0, 1.0 - normalized_x * normalized_x)
+		) * radius_y
+		var mound_height: float = _get_pour_mound_height(normalized_x)
+		var point: Vector2 = (
+			centre
+			+ tangent * (normalized_x * radius_x)
+			- normal * (ellipse_height + mound_height)
+		)
+		mound_polygon.append(point)
+		var highlight_weight: float = clampf(mound_height / 15.0, 0.0, 1.0)
+		mound_colors.append(
+			surface_color.lightened(0.04 + highlight_weight * 0.16)
+		)
+		# Only the raised contour gets the mound deformation marker.
+		mound_uvs.append(Vector2(normalized_x, 1.25))
+
+	# Close the cap along the original ellipse edge. These base vertices
+	# deliberately use no mound marker, so the join remains anchored.
+	for sample_index in range(MOUND_SEGMENTS, -1, -1):
+		var t: float = float(sample_index) / float(MOUND_SEGMENTS)
+		var normalized_x: float = lerpf(MOUND_LEFT, MOUND_RIGHT, t)
+		var ellipse_ratio: float = sqrt(
+			maxf(0.0, 1.0 - normalized_x * normalized_x)
+		)
+		var ellipse_height: float = ellipse_ratio * radius_y
+		var point: Vector2 = (
+			centre
+			+ tangent * (normalized_x * radius_x)
+			- normal * ellipse_height
+		)
+		mound_polygon.append(point)
+
+		# Match the existing ellipse's upper-edge colour exactly at the join.
+		var normalized_height: float = -ellipse_ratio
+		var front_weight: float = 0.5 + 0.5 * normalized_height
+		mound_colors.append(
+			surface_color.darkened(0.07).lerp(
+				surface_color.lightened(0.18),
+				front_weight
+			)
+		)
+		mound_uvs.append(Vector2.ZERO)
+
+	var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(
+		mound_polygon
+	)
+	if triangle_indices.is_empty():
+		return
+
+	var vertex_offset: int = _mesh_vertices.size()
+	for point_index in range(mound_polygon.size()):
+		_mesh_vertices.append(mound_polygon[point_index])
+		_mesh_colors.append(mound_colors[point_index])
+		_mesh_uvs.append(mound_uvs[point_index])
+
+	for index_value in triangle_indices:
+		_mesh_indices.append(vertex_offset + int(index_value))
 
 
 func _append_precomputed_pour_droplet(
@@ -1106,25 +1221,25 @@ func _append_precomputed_pour_droplet(
 	liquid_color: Color
 ) -> void:
 	# One larger central droplet rises from the top of the attached plume.
-	const DROPLET_HALF_WIDTH := 2.2
-	const DROPLET_TIP_HEIGHT := 5.2
-	const PLUME_PEAK_HEIGHT := 13.0
-	const PLUME_CENTER_X := -0.045
+	const DROPLET_HALF_WIDTH := 2.8
+	const DROPLET_TIP_HEIGHT := 6.0
+	const PLUME_CENTER_X := -0.105
 	var normalized_x: float = PLUME_CENTER_X
 	var ellipse_height: float = sqrt(
 		maxf(0.0, 1.0 - normalized_x * normalized_x)
 	) * radius_y
+	var mound_height: float = _get_pour_mound_height(normalized_x)
 	var origin: Vector2 = (
 		centre
 		+ tangent * (normalized_x * radius_x)
-		- normal * (ellipse_height + PLUME_PEAK_HEIGHT)
+		- normal * (ellipse_height + mound_height)
 	)
 	var droplet_polygon := PackedVector2Array([
 		origin - normal * DROPLET_TIP_HEIGHT,
-		origin + tangent * 1.55 - normal * 2.45,
-		origin + tangent * DROPLET_HALF_WIDTH + normal * 0.55,
-		origin - tangent * DROPLET_HALF_WIDTH + normal * 0.55,
-		origin - tangent * 1.55 - normal * 2.45
+		origin + tangent * 1.95 - normal * 2.9,
+		origin + tangent * DROPLET_HALF_WIDTH + normal * 0.65,
+		origin - tangent * DROPLET_HALF_WIDTH + normal * 0.65,
+		origin - tangent * 1.95 - normal * 2.9
 	])
 	var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(
 		droplet_polygon
