@@ -1656,7 +1656,7 @@ func _build_cached_liquid_band(
 	)
 	var surface_radius_x: float = maxf(
 		0.0,
-		(tangent_range.y - tangent_range.x) * 0.5 - 1.5
+		(tangent_range.y - tangent_range.x) * 0.5
 	)
 	var surface_center: Vector2 = (
 		centre
