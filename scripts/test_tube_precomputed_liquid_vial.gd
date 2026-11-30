@@ -1020,8 +1020,8 @@ func _append_precomputed_surface(band: Dictionary) -> void:
 		)
 
 	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
-		 surface_polygon,
-		 _cached_chamber_polygon
+		surface_polygon,
+		_cached_chamber_polygon
 	)
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = liquid_color.lightened(0.06)
@@ -1069,11 +1069,7 @@ func _append_precomputed_shared_boundary_surface(
 	# The cap's lower contour is made from the body's actual clipped boundary
 	# vertices. Its upper contour keeps the existing elliptical depth/profile.
 	var surface_polygon := PackedVector2Array()
-	var surface_colors := PackedColorArray()
 	var upper_edge := PackedVector2Array()
-	var liquid_color: Color = band["fill_color"]
-	var surface_color: Color = liquid_color.lightened(0.06)
-
 	for point in boundary_points:
 		surface_polygon.append(point)
 		var normalized_x: float = clampf(
@@ -1085,39 +1081,60 @@ func _append_precomputed_shared_boundary_surface(
 			maxf(0.0, 1.0 - normalized_x * normalized_x)
 		)
 		upper_edge.append(point - normal * ellipse_height)
-		var normalized_height: float = clampf(
-			(point - centre).dot(normal) / maxf(1.0, radius_y),
-			-1.0,
-			1.0
-		)
-		var front_weight: float = 0.5 + 0.5 * normalized_height
-		surface_colors.append(
-			surface_color.darkened(0.07).lerp(
-				surface_color.lightened(0.18),
-				front_weight
-			)
-		)
 
-	for point_index in range(upper_edge.size() - 1, -1, -1):
-		var point: Vector2 = upper_edge[point_index]
-		surface_polygon.append(point)
-		var normalized_height: float = clampf(
-			(point - centre).dot(normal) / maxf(1.0, radius_y),
-			-1.0,
-			1.0
-		)
-		var front_weight: float = 0.5 + 0.5 * normalized_height
-		surface_colors.append(
-			surface_color.darkened(0.07).lerp(
-				surface_color.lightened(0.18),
-				front_weight
-			)
-		)
-
-	_append_precomputed_polygon(
+	# Preserve the original chamber clipping so the upper arc cannot escape
+	# through the shoulder when the bottle is tilted.
+	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
 		surface_polygon,
-		surface_colors,
-		true,
+		_cached_chamber_polygon
+	)
+	var liquid_color: Color = band["fill_color"]
+	var surface_color: Color = liquid_color.lightened(0.06)
+	for clipped_value in clipped_surfaces:
+		var clipped_surface: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
+		if clipped_surface.size() < 3:
+			continue
+
+		var surface_colors := PackedColorArray()
+		for point in clipped_surface:
+			var normalized_height: float = clampf(
+				(point - centre).dot(normal) / maxf(1.0, radius_y),
+				-1.0,
+				1.0
+			)
+			var front_weight: float = 0.5 + 0.5 * normalized_height
+			surface_colors.append(
+				surface_color.darkened(0.07).lerp(
+					surface_color.lightened(0.18),
+					front_weight
+				)
+			)
+		_append_precomputed_polygon(
+			clipped_surface,
+			surface_colors,
+			true,
+			centre,
+			tangent,
+			radius_x
+		)
+
+	# Keep both original meniscus highlights. The bright front ribbon follows
+	# the exact body boundary, so it remains attached when the shader moves it.
+	var liquid_alpha: float = float(band["liquid_alpha"])
+	var rear_color: Color = liquid_color.darkened(0.30)
+	rear_color.a = 0.42 * liquid_alpha
+	_append_precomputed_surface_ribbon(
+		upper_edge,
+		1.1,
+		rear_color,
+		centre,
+		tangent,
+		radius_x
+	)
+	_append_precomputed_surface_ribbon(
+		boundary_points,
+		1.2,
+		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
 		centre,
 		tangent,
 		radius_x
