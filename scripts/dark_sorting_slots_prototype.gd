@@ -13,8 +13,8 @@ const TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
 
 # One dynamic stream mesh with transparent outer rails and a saturated centre.
 const STREAM_POINT_COUNT := 56
-const STREAM_RAIL_OFFSETS := [-1.45, -0.55, 0.0, 0.55, 1.45]
-const STREAM_RAIL_ALPHA := [0.0, 0.42, 0.96, 0.42, 0.0]
+const STREAM_RAIL_OFFSETS := [-1.42, -0.72, 0.0, 0.72, 1.42]
+const STREAM_RAIL_ALPHA := [0.0, 0.74, 1.0, 0.74, 0.0]
 
 
 class SlotMarkerSurface extends Control:
@@ -1616,22 +1616,26 @@ func _get_stream_curve_controls(
 	var span: Vector2 = finish - start
 	var source_pose: Vector2 = source.call("get_pose")
 	var outlet_direction: Vector2 = Vector2.UP.rotated(source_pose.y).normalized()
-	var source_handle: float = clampf(span.length() * 0.22, 22.0, 48.0)
-	var arrival_handle: float = clampf(span.length() * 0.18, 20.0, 42.0)
+	var source_handle: float = clampf(span.length() * 0.07, 7.0, 14.0)
+	var arrival_handle: float = clampf(span.length() * 0.09, 10.0, 28.0)
 
-	# Follow the tilted mouth at takeoff, then approach the liquid on a
-	# downward tangent shaped by gravity.
-	var control_one: Vector2 = start + outlet_direction * source_handle
-	var control_two: Vector2 = finish - Vector2(span.x * 0.08, arrival_handle)
+	# Follow the mouth for only a short distance. Gravity takes over quickly,
+	# keeping the path compact and the receiver contact inside its opening.
+	var control_one: Vector2 = (
+		start
+		+ outlet_direction * source_handle
+		+ Vector2(0.0, source_handle * 0.24)
+	)
+	var control_two: Vector2 = finish - Vector2(span.x * 0.02, arrival_handle)
 	return PackedVector2Array([control_one, control_two])
 
 
 func _get_stream_half_width(t: float) -> float:
-	var fullness: float = pow(maxf(0.0, sin(PI * t)), 0.78)
-	var source_taper: float = lerpf(0.76, 1.0, smoothstep(0.0, 0.12, t))
-	var receiver_taper: float = lerpf(0.72, 1.0, 1.0 - smoothstep(0.82, 1.0, t))
-	var gentle_flow: float = 1.0 + 0.018 * sin(t * TAU * 1.25 + _pour_progress * PI)
-	return (1.35 + 2.55 * fullness) * source_taper * receiver_taper * gentle_flow
+	var fullness: float = pow(maxf(0.0, sin(PI * t)), 0.62)
+	var source_taper: float = lerpf(0.82, 1.0, smoothstep(0.0, 0.16, t))
+	var receiver_taper: float = lerpf(0.78, 1.0, 1.0 - smoothstep(0.84, 1.0, t))
+	var gentle_flow: float = 1.0 + 0.015 * sin(t * TAU * 1.25 + _pour_progress * PI)
+	return (3.6 + 4.8 * fullness) * source_taper * receiver_taper * gentle_flow
 
 
 func _create_stream_mesh() -> void:
