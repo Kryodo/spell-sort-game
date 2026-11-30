@@ -876,7 +876,10 @@ func _append_precomputed_surface(band: Dictionary) -> void:
 
 	var outer_edge: PackedVector2Array = _build_liquid_surface_outer_edge(
 		surface_boundary,
+		centre,
+		tangent,
 		normal,
+		radius_x,
 		radius_y,
 		false
 	)

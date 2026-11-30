@@ -1907,7 +1907,10 @@ func _get_liquid_surface_wave(normalized_x: float) -> float:
 
 func _build_liquid_surface_outer_edge(
 	surface_boundary: PackedVector2Array,
+	surface_centre: Vector2,
+	surface_tangent: Vector2,
 	normal: Vector2,
+	radius_x: float,
 	radius_y: float,
 	animate: bool
 ) -> PackedVector2Array:
@@ -1915,11 +1918,13 @@ func _build_liquid_surface_outer_edge(
 	if surface_boundary.size() < 2:
 		return outer_edge
 
-	var denominator: float = float(maxi(1, surface_boundary.size() - 1))
 	for point_index in range(surface_boundary.size()):
-		var normalized_x: float = (
-			float(point_index) / denominator
-		) * 2.0 - 1.0
+		var normalized_x: float = clampf(
+			(surface_boundary[point_index] - surface_centre).dot(surface_tangent)
+				/ maxf(1.0, radius_x),
+			-1.0,
+			1.0
+		)
 		var ellipse_height: float = sqrt(
 			maxf(0.0, 1.0 - normalized_x * normalized_x)
 		) * radius_y
@@ -1974,7 +1979,10 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 
 	var outer_edge: PackedVector2Array = _build_liquid_surface_outer_edge(
 		surface_boundary,
+		centre,
+		tangent,
 		normal,
+		radius_x,
 		radius_y,
 		true
 	)
