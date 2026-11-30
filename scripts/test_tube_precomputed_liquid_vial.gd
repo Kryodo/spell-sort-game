@@ -829,8 +829,7 @@ func _append_precomputed_polygon(
 	is_animated_surface: bool,
 	surface_centre: Vector2 = Vector2.ZERO,
 	surface_tangent: Vector2 = Vector2.RIGHT,
-	surface_radius_x: float = 1.0,
-	surface_wave_weight: float = 1.0
+	surface_radius_x: float = 1.0
 ) -> void:
 	if polygon.size() < 3 or vertex_colors.size() != polygon.size():
 		return
@@ -852,7 +851,7 @@ func _append_precomputed_polygon(
 				-1.0,
 				1.0
 			)
-			_mesh_uvs.append(Vector2(normalized_x, surface_wave_weight))
+			_mesh_uvs.append(Vector2(normalized_x, 1.0))
 		else:
 			_mesh_uvs.append(Vector2.ZERO)
 
@@ -866,27 +865,20 @@ func _append_precomputed_surface(band: Dictionary) -> void:
 	var normal: Vector2 = band["surface_normal"]
 	var radius_x: float = float(band["surface_radius_x"])
 	var radius_y: float = float(band["surface_depth"])
-	var surface_boundary: PackedVector2Array = band["surface_boundary"]
-	if (
-		radius_x <= 4.0
-		or radius_y <= 0.0
-		or surface_boundary.size() < 3
-	):
+	if radius_x <= 4.0 or radius_y <= 0.0:
 		return
 
-	var outer_edge: PackedVector2Array = _build_liquid_surface_outer_edge(
-		surface_boundary,
-		centre,
-		tangent,
-		normal,
-		radius_x,
-		radius_y,
-		false
-	)
-	var surface_polygon: PackedVector2Array = _build_liquid_surface_cap_polygon(
-		surface_boundary,
-		outer_edge
-	)
+	# Build the undeformed ellipse once. The shader adds the same small wave
+	# displacement used by the original renderer after the clipping is complete.
+	var surface_polygon := PackedVector2Array()
+	for sample_index in range(LIQUID_SURFACE_SAMPLES):
+		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
+		surface_polygon.append(
+			centre
+			+ tangent * (cos(angle) * radius_x)
+			+ normal * (sin(angle) * radius_y)
+		)
+
 	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
 		surface_polygon,
 		_cached_chamber_polygon
@@ -901,129 +893,66 @@ func _append_precomputed_surface(band: Dictionary) -> void:
 
 		var surface_colors := PackedColorArray()
 		for point in clipped_surface:
-			var outward_weight: float = clampf(
-				-(point - centre).dot(normal) / maxf(1.0, radius_y),
-				0.0,
+			var normalized_height: float = clampf(
+				(point - centre).dot(normal) / maxf(1.0, radius_y),
+				-1.0,
 				1.0
 			)
-			var front_weight: float = 0.5 - 0.5 * outward_weight
+			var front_weight: float = 0.5 + 0.5 * normalized_height
 			surface_colors.append(
 				surface_color.darkened(0.07).lerp(
 					surface_color.lightened(0.18),
 					front_weight
 				)
 			)
-		_append_precomputed_surface_polygon(
+		_append_precomputed_polygon(
 			clipped_surface,
 			surface_colors,
-			surface_boundary,
+			true,
 			centre,
 			tangent,
-			normal,
-			radius_x,
-			radius_y
+			radius_x
 		)
 
-	# The base edge remains fixed against the body. Only the raised outer arc
-	# receives the shader wave, so animation cannot pull the cap off its seam.
+	# Both edge ribbons use the same clipping as the reference renderer, but
+	# their polygons are built only when the cached liquid mesh changes.
+	var rear_edge := PackedVector2Array()
+	var front_edge := PackedVector2Array()
+	var half_samples: int = int(LIQUID_SURFACE_SAMPLES / 2)
+	for sample_index in range(half_samples + 1):
+		var t: float = float(sample_index) / float(half_samples)
+		var rear_angle: float = PI + PI * t
+		var front_angle: float = PI * t
+		rear_edge.append(
+			centre
+			+ tangent * (cos(rear_angle) * radius_x)
+			+ normal * (sin(rear_angle) * radius_y)
+		)
+		front_edge.append(
+			centre
+			+ tangent * (cos(front_angle) * radius_x)
+			+ normal * (sin(front_angle) * radius_y)
+		)
+
 	var liquid_alpha: float = float(band["liquid_alpha"])
 	var rear_color: Color = liquid_color.darkened(0.30)
 	rear_color.a = 0.42 * liquid_alpha
 	_append_precomputed_surface_ribbon(
-		surface_boundary,
+		rear_edge,
 		1.1,
 		rear_color,
 		centre,
 		tangent,
-		radius_x,
-		0.0
+		radius_x
 	)
 	_append_precomputed_surface_ribbon(
-		outer_edge,
+		front_edge,
 		1.2,
 		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
 		centre,
 		tangent,
-		radius_x,
-		1.0
+		radius_x
 	)
-
-
-func _get_closest_point_on_surface_boundary(
-	point: Vector2,
-	surface_boundary: PackedVector2Array
-) -> Vector2:
-	var closest_point: Vector2 = surface_boundary[0]
-	var closest_distance_squared: float = INF
-	for segment_index in range(surface_boundary.size() - 1):
-		var first: Vector2 = surface_boundary[segment_index]
-		var second: Vector2 = surface_boundary[segment_index + 1]
-		var segment: Vector2 = second - first
-		var segment_length_squared: float = segment.length_squared()
-		if segment_length_squared <= 0.000001:
-			continue
-		var along: float = clampf(
-			(point - first).dot(segment) / segment_length_squared,
-			0.0,
-			1.0
-		)
-		var candidate: Vector2 = first + segment * along
-		var distance_squared: float = point.distance_squared_to(candidate)
-		if distance_squared < closest_distance_squared:
-			closest_distance_squared = distance_squared
-			closest_point = candidate
-	return closest_point
-
-
-func _append_precomputed_surface_polygon(
-	polygon: PackedVector2Array,
-	vertex_colors: PackedColorArray,
-	surface_boundary: PackedVector2Array,
-	surface_centre: Vector2,
-	surface_tangent: Vector2,
-	surface_normal: Vector2,
-	surface_radius_x: float,
-	surface_radius_y: float
-) -> void:
-	if (
-		polygon.size() < 3
-		or vertex_colors.size() != polygon.size()
-		or surface_boundary.size() < 2
-	):
-		return
-
-	var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(polygon)
-	if triangle_indices.is_empty() or triangle_indices.size() % 3 != 0:
-		return
-
-	var vertex_offset: int = _mesh_vertices.size()
-	for point_index in range(polygon.size()):
-		var point: Vector2 = polygon[point_index]
-		var normalized_x: float = clampf(
-			(point - surface_centre).dot(surface_tangent) / maxf(1.0, surface_radius_x),
-			-1.0,
-			1.0
-		)
-		var boundary_point: Vector2 = _get_closest_point_on_surface_boundary(
-			point,
-			surface_boundary
-		)
-		var outward_distance: float = maxf(
-			0.0,
-			-(point - boundary_point).dot(surface_normal)
-		)
-		var wave_weight: float = clampf(
-			outward_distance / maxf(1.0, surface_radius_y),
-			0.0,
-			1.0
-		)
-
-		_mesh_vertices.append(point)
-		_mesh_colors.append(vertex_colors[point_index])
-		_mesh_uvs.append(Vector2(normalized_x, wave_weight))
-
-	for index_value in triangle_indices:
-		_mesh_indices.append(vertex_offset + int(index_value))
 
 
 func _append_precomputed_surface_ribbon(
@@ -1032,8 +961,7 @@ func _append_precomputed_surface_ribbon(
 	color: Color,
 	surface_centre: Vector2,
 	surface_tangent: Vector2,
-	surface_radius_x: float,
-	surface_wave_weight: float = 1.0
+	surface_radius_x: float
 ) -> void:
 	if edge_points.size() < 2:
 		return
@@ -1080,8 +1008,7 @@ func _append_precomputed_surface_ribbon(
 			true,
 			surface_centre,
 			surface_tangent,
-			surface_radius_x,
-			surface_wave_weight
+			surface_radius_x
 		)
 
 
