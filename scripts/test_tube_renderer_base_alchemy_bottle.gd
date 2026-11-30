@@ -216,8 +216,20 @@ func _process(delta: float) -> void:
 	_slosh += _slosh_velocity * delta
 	_slosh = clampf(_slosh, -1.0, 1.0)
 
-	if absf(_slosh) > 0.001 or absf(_slosh_velocity) > 0.001 or _selected or _targeted or _liquid_level > 0.001:
+	if (
+		absf(_slosh) > 0.001
+		or absf(_slosh_velocity) > 0.001
+		or _selected
+		or _targeted
+		or (_liquid_level > 0.001 and _should_redraw_liquid_each_frame())
+	):
 		queue_redraw()
+
+
+func _should_redraw_liquid_each_frame() -> bool:
+	# Reference renderers animate liquid directly in _draw(), so keep their
+	# existing per-frame redraw. Shader-driven renderers can opt out.
+	return true
 
 func _profile_points() -> Array[Vector2]:
 	var points: Array[Vector2] = []
