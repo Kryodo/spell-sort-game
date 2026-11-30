@@ -27,7 +27,7 @@ void vertex() {
 			}
 			VERTEX -= surface_normal * droplet_lift;
 			splash_particle_alpha = launch * landing * pour_state.x;
-		} 
+		}
 	} else if (UV.y > 1.4) {
 		// A visible annular wave expands over the very same liquid ellipse.
 		// Its radius grows once with pour progress instead of pulsing repeatedly.
