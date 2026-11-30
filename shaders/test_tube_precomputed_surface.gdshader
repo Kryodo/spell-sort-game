@@ -3,33 +3,36 @@ render_mode unshaded, blend_mix;
 
 uniform vec2 surface_normal = vec2(0.0, -1.0);
 uniform vec4 liquid_state = vec4(0.0, 0.18, 0.0, 1.0);
-uniform vec4 impact_state = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 pour_state = vec4(0.0, 0.0, 0.0, 0.0);
 
 varying float splash_particle_alpha;
 
 void vertex() {
 	splash_particle_alpha = 1.0;
 
-	// These extra triangles belong to the active liquid mesh itself.
-	// They launch from the meniscus and fade as droplets, not as an overlay.
+	// One central droplet repeatedly lifts from the top of the pouring plume.
 	if (UV.y > 1.5) {
 		splash_particle_alpha = 0.0;
-		if (impact_state.x > 0.001 && impact_state.y < impact_state.w) {
-			float impact_age = max(impact_state.y, 0.0);
-			float flight_age = max(impact_age - 0.035, 0.0);
-			float launch = smoothstep(0.035, 0.080, impact_age);
-			float ballistic_height = max(
-				0.0,
-				78.0 * flight_age - 195.0 * flight_age * flight_age
-			);
-			float outward_travel = 12.0 * flight_age + 48.0 * flight_age * flight_age;
-			float outward_direction = sign(UV.x - impact_state.z);
+		if (pour_state.x > 0.001) {
+			float active_pour = pour_state.z;
+			float release = pour_state.w;
+			float droplet_lift = 0.0;
+
+			if (active_pour > 0.5) {
+				float bounce_phase = mod(pour_state.y, 0.62) / 0.62;
+				droplet_lift = 4.0 * 13.0 * bounce_phase * (1.0 - bounce_phase);
+				float takeoff = smoothstep(0.025, 0.16, bounce_phase);
+				float landing = 1.0 - smoothstep(0.82, 0.98, bounce_phase);
+				splash_particle_alpha = takeoff * landing;
+			} else {
+				// As the stream stops, let the droplet merge back into the surface.
+				droplet_lift = 4.0 * release;
+				splash_particle_alpha = release * 0.82;
+			}
+
+			VERTEX -= surface_normal * droplet_lift;
 			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
-			VERTEX -= surface_normal * ballistic_height;
-			VERTEX += surface_tangent * outward_direction * outward_travel;
-			splash_particle_alpha = launch * (
-				1.0 - smoothstep(0.25, 0.43, impact_age)
-			);
+			VERTEX += surface_tangent * (sin(pour_state.y * 8.0) * 0.55);
 		}
 	} else if (UV.y > 0.5) {
 		float normalized_x = clamp(UV.x, -1.0, 1.0);
@@ -40,65 +43,46 @@ void vertex() {
 		float wave_two = sin(liquid_state.x * 1.37 - normalized_x * 6.3) * secondary_wave;
 		float wave_offset = (wave_one + wave_two) * edge_envelope * 0.20;
 
-		// The impact is a short liquid breakup: a narrow central jet, two
-		// uneven side tongues, and small troughs between the raised sheets.
-		// This replaces the broad spring-like rebound that looked gelatinous.
-		if (UV.y > 0.8 && impact_state.x > 0.001 && impact_state.y < impact_state.w) {
-			float impact_age = max(impact_state.y, 0.0);
-			float relative_x = normalized_x - impact_state.z;
-			float impact_distance = abs(relative_x);
-			float settle = 1.0 - smoothstep(0.56, impact_state.w, impact_age);
+		// The incoming stream sustains an attached asymmetric mound.
+		// Its offset peak and uneven shoulder create a rounded, irregular plume.
+		if (UV.y > 0.8 && pour_state.x > 0.001) {
+			float pour_age = max(pour_state.y, 0.0);
+			float distance_from_center = abs(normalized_x);
 
-			float contact_pulse = exp(-pow(impact_age / 0.032, 2.0));
-			float crest_envelope = smoothstep(0.012, 0.065, impact_age)
-				* exp(-impact_age * 4.8);
+			float main_peak = exp(-pow((normalized_x + 0.045) / 0.12, 2.0)) * 12.0;
+			float left_curl = exp(-pow((normalized_x + 0.18) / 0.075, 2.0)) * 3.8;
+			float right_shoulder = exp(-pow((normalized_x - 0.11) / 0.14, 2.0)) * 4.4;
+			float trailing_notch = exp(-pow((normalized_x - 0.27) / 0.065, 2.0)) * 1.8;
+			float asymmetric_mound = main_peak + left_curl + right_shoulder - trailing_notch;
+			float soft_breathing = 0.96 + 0.04 * sin(pour_age * 8.5);
+			float surface_detail = sin(normalized_x * 48.0 + pour_age * 5.0)
+				* exp(-pow(distance_from_center / 0.34, 2.0)) * 0.24;
 
-			float central_jet = exp(-pow(relative_x / 0.085, 2.0)) * 14.0;
-			float left_tongue = exp(-pow((relative_x + 0.17) / 0.075, 2.0)) * 6.0;
-			float right_tongue = exp(-pow((relative_x - 0.13) / 0.065, 2.0)) * 4.3;
-			float left_recess = exp(-pow((relative_x + 0.29) / 0.075, 2.0)) * 2.1;
-			float right_recess = exp(-pow((relative_x - 0.25) / 0.070, 2.0)) * 1.5;
-			float irregular_splash = (
-				central_jet
-				+ left_tongue
-				+ right_tongue
-				- left_recess
-				- right_recess
-			) * crest_envelope;
+			// A narrow ripple ring moves outward repeatedly while liquid pours in.
+			float ripple_age = mod(pour_age, 0.68);
+			float ripple_front = ripple_age * 0.78;
+			float ripple_band = exp(-pow((distance_from_center - ripple_front) / 0.045, 2.0));
+			float ripple_trough = exp(-pow((distance_from_center - ripple_front - 0.065) / 0.055, 2.0));
+			float travelling_ripple = (ripple_band - 0.34 * ripple_trough)
+				* 0.95 * exp(-ripple_age * 1.5);
 
-			// A brief inward contact dip precedes the outward liquid breakup.
-			float contact_cavity = 3.5
-				* exp(-pow(relative_x / 0.12, 2.0))
-				* contact_pulse;
-
-			// Keep the travelling ring subdued; it is residual water movement,
-			// not the main bouncing shape.
-			float ripple_front = impact_age * 1.35;
-			float ripple_band = exp(-pow((impact_distance - ripple_front) / 0.105, 2.0));
-			float ripple_oscillation = sin(impact_age * 24.0 - impact_distance * 9.0);
-			float travelling_ripple = ripple_band * ripple_oscillation
-				* 0.32 * exp(-impact_age * 5.0);
-
-			wave_offset += (
-				contact_cavity
-				- irregular_splash
+			wave_offset -= (
+				asymmetric_mound * soft_breathing
+				+ surface_detail
 				+ travelling_ripple
-			) * impact_state.x * settle;
+			) * pour_state.x;
 
-			// The shoulders peel slightly outward as the splash rises.
+			// Keep the flanks slightly uneven rather than raising a uniform ridge.
 			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
-			float lateral_envelope = exp(-pow(impact_distance / 0.36, 4.0))
-				* crest_envelope;
-			float lateral_direction = smoothstep(-0.02, 0.02, relative_x) * 2.0 - 1.0;
-			float lateral_spread = lateral_direction * 1.4
-				* lateral_envelope * impact_state.x;
+			float lateral_spread = sign(normalized_x + 0.02)
+				* exp(-pow(distance_from_center / 0.34, 4.0))
+				* 0.42 * pour_state.x;
 			VERTEX += surface_tangent * lateral_spread;
 		}
 
 		VERTEX += surface_normal * wave_offset;
 	}
 }
-
 void fragment() {
 	COLOR = COLOR;
 	COLOR.a *= splash_particle_alpha;

@@ -596,7 +596,6 @@ var _pour_amount: int = 0
 var _pour_progress: float = 0.0
 var _pour_color: Color = Color.WHITE
 var _pour_stream_active: bool = false
-var _pour_impact_triggered: bool = false
 var _pour_source_mouth_anchor: Vector2 = Vector2.ZERO
 var _pour_direction: float = 1.0
 
@@ -1334,7 +1333,6 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_pour_target = target_index
 	_pour_amount = int(details["amount"])
 	_pour_progress = 0.0
-	_pour_impact_triggered = false
 	_pour_source_preview = bottle_contents[source_index].duplicate()
 	_pour_target_preview = bottle_contents[target_index].duplicate()
 
@@ -1405,12 +1403,13 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_pour_source_mouth_anchor = source.position + settled_mouth_local
 
 	source.call("trigger_slosh", 0.24)
-	target.call("trigger_slosh", 0.12)
 	_set_status("Pouring %s essence..." % essence.capitalize())
 
 	# Hide the receiver's far-base refraction while moving liquid is visible.
 	target.call("set_pour_refraction_visible", false)
 	_pour_stream_active = true
+	if target.has_method("set_pour_surface_active"):
+		target.call("set_pour_surface_active", true, 0.82)
 	_stream_shape.color = Color(_pour_color.r, _pour_color.g, _pour_color.b, 1.0)
 	_stream_shape.visible = true
 	_stream_glow.visible = true
@@ -1426,6 +1425,8 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	await pour_tween.finished
 
 	_pour_stream_active = false
+	if target.has_method("set_pour_surface_active"):
+		target.call("set_pour_surface_active", false)
 	# Restore the optical reflection after the incoming stream has stopped.
 	target.call("set_pour_refraction_visible", true)
 	target.call("set_front_mouth_lip_active", false)
@@ -1487,7 +1488,6 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_pour_source = -1
 	_pour_target = -1
 	_pour_progress = 0.0
-	_pour_impact_triggered = false
 	is_animating = false
 
 	if round_complete:
@@ -1539,11 +1539,6 @@ func _set_pour_progress(progress: float) -> void:
 	target.call("set_preview", _pour_target_preview, target_level)
 	_update_stream()
 
-	# Trigger once, when the receiver first exposes liquid at its top surface.
-	if not _pour_impact_triggered and target_level >= 0.04:
-		if target.has_method("trigger_pour_impact"):
-			target.call("trigger_pour_impact", 0.82)
-		_pour_impact_triggered = true
 
 
 func _build_stream_layers() -> void:

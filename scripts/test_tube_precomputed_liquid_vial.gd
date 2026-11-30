@@ -12,10 +12,11 @@ const REFERENCE_AREA_CURVE_SAMPLES := 48
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
 var _liquid_mesh_material: ShaderMaterial
-const POUR_IMPACT_DURATION := 0.92
-var _pour_impact_active: bool = false
-var _pour_impact_elapsed: float = 0.0
-var _pour_impact_strength: float = 0.0
+const POUR_SURFACE_RELEASE_DURATION := 0.24
+var _pour_surface_active: bool = false
+var _pour_surface_elapsed: float = 0.0
+var _pour_surface_release: float = 0.0
+var _pour_surface_strength: float = 0.0
 var _precomputed_mesh_dirty: bool = true
 var _precomputed_mesh_rect := Rect2()
 var _precomputed_mesh_tilt: float = 999.0
@@ -104,27 +105,64 @@ func _ensure_precomputed_geometry_cache(rect: Rect2) -> void:
 func setup(index: int, label: String, variant: int, palette: Dictionary, contents: Array) -> void:
 	_clear_precomputed_geometry_cache()
 	super.setup(index, label, variant, palette, contents)
-	_reset_pour_impact()
+	_reset_pour_surface_state()
 
 
 func set_contents(contents: Array) -> void:
 	_clear_precomputed_geometry_cache()
 	super.set_contents(contents)
-	_reset_pour_impact()
+	_reset_pour_surface_state()
 
 
-func _reset_pour_impact() -> void:
-	_pour_impact_active = false
-	_pour_impact_elapsed = 0.0
-	_pour_impact_strength = 0.0
+func _reset_pour_surface_state() -> void:
+	_pour_surface_active = false
+	_pour_surface_elapsed = 0.0
+	_pour_surface_release = 0.0
+	_pour_surface_strength = 0.0
 	if is_instance_valid(_liquid_mesh_material):
-		_liquid_mesh_material.set_shader_parameter("impact_state", Vector4.ZERO)
+		_liquid_mesh_material.set_shader_parameter("pour_state", Vector4.ZERO)
+
+
+func set_pour_surface_active(active: bool, strength: float = 0.82) -> void:
+	if active:
+		if not _pour_surface_active:
+			_pour_surface_elapsed = 0.0
+			_pour_surface_release = 1.0
+			_pour_surface_strength = clampf(strength, 0.0, 1.0)
+			_pour_surface_active = _pour_surface_strength > 0.001
+	elif _pour_surface_active:
+		_pour_surface_active = false
+		_pour_surface_release = 1.0
+
+	_update_pour_surface_shader_state()
+
+
+func _update_pour_surface_shader_state() -> void:
+	if not is_instance_valid(_liquid_mesh_material):
+		return
+
+	var activity: float = _pour_surface_strength * (
+		1.0 if _pour_surface_active else _pour_surface_release
+	)
+	if activity <= 0.001:
+		_liquid_mesh_material.set_shader_parameter("pour_state", Vector4.ZERO)
+		return
+
+	_liquid_mesh_material.set_shader_parameter(
+		"pour_state",
+		Vector4(
+			activity,
+			_pour_surface_elapsed,
+			1.0 if _pour_surface_active else 0.0,
+			_pour_surface_release
+		)
+	)
 
 
 func set_vial_art(texture: Texture2D) -> void:
 	_clear_precomputed_geometry_cache()
 	super.set_vial_art(texture)
-	_reset_pour_impact()
+	_reset_pour_surface_state()
 
 
 func _get_cached_boundary_offset(
@@ -618,55 +656,25 @@ func _should_redraw_liquid_each_frame() -> bool:
 func _process(delta: float) -> void:
 	super._process(delta)
 
-	if _pour_impact_active:
-		_pour_impact_elapsed += delta
-		if _pour_impact_elapsed >= POUR_IMPACT_DURATION:
-			_pour_impact_active = false
+	if _pour_surface_active:
+		_pour_surface_elapsed += delta
+	elif _pour_surface_release > 0.0:
+		_pour_surface_elapsed += delta
+		_pour_surface_release = maxf(
+			0.0,
+			_pour_surface_release - delta / POUR_SURFACE_RELEASE_DURATION
+		)
+		if _pour_surface_release <= 0.001:
+			_pour_surface_release = 0.0
+			_pour_surface_strength = 0.0
 
 	if is_instance_valid(_liquid_mesh_material):
 		_liquid_mesh_material.set_shader_parameter(
 			"liquid_state",
 			Vector4(_surface_wave_phase, _surface_activity, _slosh, 1.0)
 		)
-		var impact_state := Vector4.ZERO
-		if _pour_impact_active:
-			impact_state = Vector4(
-				_pour_impact_strength,
-				_pour_impact_elapsed,
-				0.0,
-				POUR_IMPACT_DURATION
-			)
-		_liquid_mesh_material.set_shader_parameter("impact_state", impact_state)
+		_update_pour_surface_shader_state()
 	_update_liquid_mesh_transform()
-
-
-func trigger_pour_impact(strength: float = 0.82) -> void:
-	var rect := _get_vessel_rect()
-	if (
-		_liquid_geometry_dirty
-		or rect != _cached_liquid_rect
-		or absf(_tilt - _cached_liquid_tilt) > LIQUID_TILT_CACHE_EPSILON
-	):
-		_rebuild_cached_liquid_geometry(rect)
-
-	# Only react when the receiving vial has a real, exposed top-colour ellipse.
-	var has_exposed_surface: bool = false
-	for band_value in _cached_liquid_bands:
-		var band: Dictionary = band_value
-		if bool(band["is_surface"]) and float(band["surface_radius_x"]) > 4.0:
-			has_exposed_surface = true
-			break
-	if not has_exposed_surface:
-		return
-
-	_pour_impact_strength = clampf(strength, 0.0, 1.0)
-	_pour_impact_elapsed = 0.0
-	_pour_impact_active = _pour_impact_strength > 0.001
-	if is_instance_valid(_liquid_mesh_material):
-		_liquid_mesh_material.set_shader_parameter(
-			"impact_state",
-			Vector4(_pour_impact_strength, 0.0, 0.0, POUR_IMPACT_DURATION)
-		)
 
 
 func _draw_liquid(_rect: Rect2) -> void:
@@ -677,7 +685,6 @@ func _draw_liquid(_rect: Rect2) -> void:
 		if is_instance_valid(_active_liquid_mesh_layer):
 			_active_liquid_mesh_layer.mesh = null
 			_active_liquid_mesh_layer.visible = false
-		_reset_pour_impact()
 		_active_mesh_cached_colors.clear()
 		_active_mesh_cached_uvs.clear()
 		_active_mesh_cached_indices.clear()
@@ -792,7 +799,10 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 			)
 
 	if not active_surface.is_empty():
-		_append_precomputed_surface(active_surface, true)
+		_append_precomputed_surface(
+			active_surface,
+			_pour_surface_active or _pour_surface_release > 0.001
+		)
 		_liquid_mesh_material.set_shader_parameter(
 			"surface_normal",
 			active_surface["surface_normal"]
@@ -977,7 +987,7 @@ func _append_precomputed_polygon(
 		_mesh_indices.append(vertex_offset + int(index_value))
 
 
-func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false) -> void:
+func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = false) -> void:
 	var centre: Vector2 = band["surface_center"]
 	var tangent: Vector2 = band["surface_tangent"]
 	var normal: Vector2 = band["surface_normal"]
@@ -1003,7 +1013,7 @@ func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false)
 	)
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = liquid_color.lightened(0.06)
-	var surface_animation_marker: float = 1.0 if impact_enabled else 0.6
+	var surface_animation_marker: float = 1.0 if pour_effect_enabled else 0.6
 
 	for clipped_value in clipped_surfaces:
 		var clipped_surface: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
@@ -1076,8 +1086,8 @@ func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false)
 		surface_animation_marker
 	)
 
-	if impact_enabled:
-		_append_precomputed_splash_droplets(
+	if pour_effect_enabled:
+		_append_precomputed_pour_droplet(
 			centre,
 			tangent,
 			normal,
@@ -1087,7 +1097,7 @@ func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false)
 		)
 
 
-func _append_precomputed_splash_droplets(
+func _append_precomputed_pour_droplet(
 	centre: Vector2,
 	tangent: Vector2,
 	normal: Vector2,
@@ -1095,46 +1105,42 @@ func _append_precomputed_splash_droplets(
 	radius_y: float,
 	liquid_color: Color
 ) -> void:
-	# Small teardrop polygons are stored in the same dynamic liquid mesh.
-	# Their UV marker selects ballistic motion and alpha in the shared shader.
-	var normalized_offsets := [-0.12, -0.22, 0.10, 0.19]
-	var size_scales := [1.0, 0.68, 0.82, 0.60]
+	# One larger central droplet rises from the top of the attached plume.
+	const DROPLET_HALF_WIDTH := 2.2
+	const DROPLET_TIP_HEIGHT := 5.2
+	const PLUME_PEAK_HEIGHT := 13.0
+	const PLUME_CENTER_X := -0.045
+	var normalized_x: float = PLUME_CENTER_X
+	var ellipse_height: float = sqrt(
+		maxf(0.0, 1.0 - normalized_x * normalized_x)
+	) * radius_y
+	var origin: Vector2 = (
+		centre
+		+ tangent * (normalized_x * radius_x)
+		- normal * (ellipse_height + PLUME_PEAK_HEIGHT)
+	)
+	var droplet_polygon := PackedVector2Array([
+		origin - normal * DROPLET_TIP_HEIGHT,
+		origin + tangent * 1.55 - normal * 2.45,
+		origin + tangent * DROPLET_HALF_WIDTH + normal * 0.55,
+		origin - tangent * DROPLET_HALF_WIDTH + normal * 0.55,
+		origin - tangent * 1.55 - normal * 2.45
+	])
+	var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(
+		droplet_polygon
+	)
+	if triangle_indices.is_empty():
+		return
 
-	for drop_index in range(normalized_offsets.size()):
-		var normalized_x: float = float(normalized_offsets[drop_index])
-		var size_scale: float = float(size_scales[drop_index])
-		var surface_height: float = sqrt(
-			maxf(0.0, 1.0 - normalized_x * normalized_x)
-		) * radius_y
-		var origin: Vector2 = (
-			centre
-			+ tangent * (normalized_x * radius_x)
-			- normal * surface_height
-		)
-		var droplet_polygon := PackedVector2Array([
-			origin - normal * (2.5 * size_scale),
-			origin + tangent * (0.78 * size_scale) - normal * (0.45 * size_scale),
-			origin + tangent * (0.88 * size_scale) + normal * (1.15 * size_scale),
-			origin - tangent * (0.88 * size_scale) + normal * (1.15 * size_scale),
-			origin - tangent * (0.78 * size_scale) - normal * (0.45 * size_scale)
-		])
-		var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(
-			droplet_polygon
-		)
-		if triangle_indices.is_empty():
-			continue
+	var vertex_offset: int = _mesh_vertices.size()
+	var droplet_color: Color = liquid_color.lightened(0.17)
+	for point in droplet_polygon:
+		_mesh_vertices.append(point)
+		_mesh_colors.append(droplet_color)
+		_mesh_uvs.append(Vector2(normalized_x, 2.0))
 
-		var vertex_offset: int = _mesh_vertices.size()
-		var droplet_color: Color = liquid_color.lightened(
-			0.12 + float(drop_index) * 0.025
-		)
-		for point in droplet_polygon:
-			_mesh_vertices.append(point)
-			_mesh_colors.append(droplet_color)
-			_mesh_uvs.append(Vector2(normalized_x, 2.0))
-
-		for index_value in triangle_indices:
-			_mesh_indices.append(vertex_offset + int(index_value))
+	for index_value in triangle_indices:
+		_mesh_indices.append(vertex_offset + int(index_value))
 
 
 func _append_precomputed_surface_ribbon(
