@@ -6,8 +6,8 @@ uniform vec4 liquid_state = vec4(0.0, 0.18, 0.0, 1.0);
 uniform vec4 impact_state = vec4(0.0, 0.0, 0.0, 0.0);
 
 void vertex() {
-	// UV.y marks only the precomputed meniscus and its two clipped highlights.
-	// The liquid body stays fixed; the shader moves the existing surface mesh.
+	// UV.y marks the active meniscus, its clipped highlights, and the
+	// matching upper edge of the liquid body. All move as one continuous surface.
 	if (UV.y > 0.5) {
 		float normalized_x = clamp(UV.x, -1.0, 1.0);
 		float edge_envelope = pow(max(0.0, 1.0 - normalized_x * normalized_x), 0.55);
@@ -27,13 +27,13 @@ void vertex() {
 
 			// A broad central rise with two smaller shoulders creates an
 			// irregular liquid crest that remains attached to the top boundary.
-			float contact_decay = exp(-impact_age * 5.0);
-			float central_crest = exp(-pow(impact_distance / 0.135, 2.0))
-				* 5.4 * contact_decay;
-			float left_crest = exp(-pow((normalized_x - (impact_state.z - 0.085)) / 0.045, 2.0))
-				* 1.7 * exp(-impact_age * 5.8);
-			float right_crest = exp(-pow((normalized_x - (impact_state.z + 0.085)) / 0.045, 2.0))
-				* 1.7 * exp(-impact_age * 5.8);
+			float contact_decay = exp(-impact_age * 4.6);
+			float central_crest = exp(-pow(impact_distance / 0.22, 2.0))
+				* 8.0 * contact_decay;
+			float left_crest = exp(-pow((normalized_x - (impact_state.z - 0.16)) / 0.065, 2.0))
+				* 3.2 * exp(-impact_age * 5.4);
+			float right_crest = exp(-pow((normalized_x - (impact_state.z + 0.16)) / 0.065, 2.0))
+				* 3.2 * exp(-impact_age * 5.4);
 
 			// The reaction then travels outwards along the same meniscus as a
 			// restrained wave before settling back into the idle surface motion.
