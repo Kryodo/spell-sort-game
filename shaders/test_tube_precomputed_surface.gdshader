@@ -96,6 +96,9 @@ void vertex() {
 		// The mound is built above a centre chord inside the ellipse. It
 		// settles back into that chord when the stream stops.
 		float normalized_x = clamp(UV.x, -0.68, 0.68);
+		float left_t = smoothstep(-0.68, -0.52, normalized_x);
+		float right_t = 1.0 - smoothstep(0.48, 0.68, normalized_x);
+		float envelope = left_t * right_t;
 		float mound_height = get_pour_mound_height(normalized_x);
 
 		float progress = clamp(pour_state.y / 0.95, 0.0, 1.0);
