@@ -7,6 +7,7 @@ extends "res://scripts/test_tube_cached_liquid_vial.gd"
 const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 	"res://shaders/test_tube_precomputed_surface.gdshader"
 )
+const REFERENCE_AREA_CURVE_SAMPLES := 48
 
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
@@ -212,6 +213,70 @@ func _build_cached_liquid_band(
 		band["_precomputed_geometry_key"] = cache_key
 	_complete_band_geometry_cache[cache_key] = built_bands
 	return built_bands
+
+
+func _get_reference_liquid_area(
+	rect: Rect2,
+	chamber_polygon: PackedVector2Array,
+	fill_units: float,
+	curve_depth: float
+) -> float:
+	if fill_units <= 0.0 or chamber_polygon.size() < 3:
+		return 0.0
+
+	# The reference-volume plane is always upright. Only the chamber's
+	# horizontal bounds matter; the inherited helper unnecessarily samples a
+	# much wider off-screen span with the same curved boundary.
+	var frame: Dictionary = _get_liquid_gravity_frame(rect, 0.0)
+	var centre: Vector2 = frame["centre"]
+	var tangent: Vector2 = frame["tangent"]
+	var normal: Vector2 = frame["normal"]
+	var tangent_span: float = float(frame["tangent_span"])
+	var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
+	var top_y: float = rect.position.y + rect.size.y * _window_top_ratio
+	var effective_bottom_y: float = bottom_y + _cached_liquid_floor_depth
+	var reference_y: float = effective_bottom_y - (
+		(effective_bottom_y - top_y) * fill_units / float(CAPACITY)
+	)
+	var offset: float = reference_y - centre.y - curve_depth
+
+	var min_x: float = INF
+	var max_x: float = -INF
+	for point in chamber_polygon:
+		min_x = minf(min_x, point.x)
+		max_x = maxf(max_x, point.x)
+
+	# Extend just beyond the chamber so the half-plane's closing edges cannot
+	# intersect it. The curve is still evaluated from the exact same formula.
+	const HORIZONTAL_MARGIN := 8.0
+	var left_x: float = min_x - HORIZONTAL_MARGIN
+	var right_x: float = max_x + HORIZONTAL_MARGIN
+	var boundary := PackedVector2Array()
+	for sample_index in range(REFERENCE_AREA_CURVE_SAMPLES + 1):
+		var tangent_distance: float = lerpf(
+			left_x - centre.x,
+			right_x - centre.x,
+			float(sample_index) / float(REFERENCE_AREA_CURVE_SAMPLES)
+		)
+		var normalized_distance: float = tangent_distance / tangent_span
+		var curve: float = curve_depth * maxf(
+			0.0,
+			1.0 - normalized_distance * normalized_distance
+		)
+		boundary.append(
+			centre
+			+ tangent * tangent_distance
+			+ normal * (offset + curve)
+		)
+
+	var half_plane := PackedVector2Array()
+	for point in boundary:
+		half_plane.append(point)
+	var vertical_margin: float = maxf(rect.size.length() * 2.5, 120.0)
+	half_plane.append(boundary[boundary.size() - 1] + normal * vertical_margin * 2.0)
+	half_plane.append(boundary[0] + normal * vertical_margin * 2.0)
+
+	return _polygons_area(Geometry2D.intersect_polygons(chamber_polygon, half_plane))
 
 
 func _active_surface_solver_context_matches(
