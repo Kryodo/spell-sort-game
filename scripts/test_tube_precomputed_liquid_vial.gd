@@ -44,6 +44,12 @@ func _invalidate_liquid_geometry() -> void:
 	super._invalidate_liquid_geometry()
 
 
+func _should_redraw_liquid_each_frame() -> bool:
+	# The meniscus is animated by the precomputed surface shader. Static
+	# glass and parent-control drawing need no idle refresh.
+	return false
+
+
 func _process(delta: float) -> void:
 	super._process(delta)
 
