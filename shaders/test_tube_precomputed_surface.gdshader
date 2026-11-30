@@ -24,49 +24,39 @@ void vertex() {
 			float impact_distance = abs(normalized_x - impact_state.z);
 			float settle = 1.0 - smoothstep(0.50, impact_state.w, impact_age);
 
-			// Build a low, connected crown instead of a single central peak:
-			// a broad liquid sheet, a small contact depression, two uneven
-			// rounded inner lobes, and softer outer shoulders.
-			float crown_rise = smoothstep(0.0, 0.035, impact_age);
-			float crown_collapse = 1.0 - smoothstep(0.22, 0.56, impact_age);
-			float crown_envelope = crown_rise * crown_collapse;
-			float opening = smoothstep(0.02, 0.20, impact_age);
-			float lobe_spread = opening * 0.035;
+			// A short impact compression is followed by a stronger, damped
+			// vertical rebound concentrated around the stream contact point.
+			// The surrounding trough keeps the raised centre connected to the
+			// liquid instead of making it read like a detached spike.
+			float central_core = exp(-pow(impact_distance / 0.16, 2.0));
+			float contact_compression = 2.4 * exp(-pow(impact_age / 0.038, 2.0));
+			float rebound_oscillation = sin(impact_age * 21.0) * exp(-impact_age * 4.8);
+			float vertical_rebound = central_core * (
+				contact_compression - rebound_oscillation * 9.5
+			);
+			float surrounding_trough = exp(-pow((impact_distance - 0.22) / 0.105, 2.0))
+				* 1.35 * exp(-impact_age * 5.2);
+			float connected_rise = vertical_rebound + surrounding_trough;
 
-			float broad_sheet = exp(-pow(impact_distance / 0.46, 4.0)) * 1.35;
-			float contact_dip = exp(-pow(impact_distance / 0.105, 2.0)) * 3.6;
-			float inner_left = exp(-pow((normalized_x - (impact_state.z - 0.18 - lobe_spread)) / 0.145, 2.0)) * 4.3;
-			float inner_right = exp(-pow((normalized_x - (impact_state.z + 0.19 + lobe_spread)) / 0.155, 2.0)) * 4.7;
-			float outer_left = exp(-pow((normalized_x - (impact_state.z - 0.38 - lobe_spread * 0.45)) / 0.12, 2.0)) * 2.2;
-			float outer_right = exp(-pow((normalized_x - (impact_state.z + 0.36 + lobe_spread * 0.45)) / 0.13, 2.0)) * 2.6;
-			float crown_profile = (
-				broad_sheet
-				+ inner_left
-				+ inner_right
-				+ outer_left
-				+ outer_right
-				- contact_dip
-			) * crown_envelope;
-
-			// A slight tangential push makes the connected sheet spread outward
-			// as it rises. Deriving the tangent from the normal keeps this valid
-			// when the vial is tilted.
+			// Keep only a restrained tangential spread; the visible response
+			// should read primarily as a compact upward-and-back bounce.
 			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
-			float lateral_envelope = exp(-pow(impact_distance / 0.52, 4.0)) * crown_envelope;
+			float lateral_envelope = exp(-pow(impact_distance / 0.34, 4.0))
+				* exp(-impact_age * 5.0);
 			float lateral_direction = smoothstep(-0.15, 0.15, normalized_x - impact_state.z) * 2.0 - 1.0;
 			float lateral_spread = lateral_direction
-				* 1.25 * lateral_envelope * impact_state.x;
+				* 0.48 * lateral_envelope * impact_state.x;
 			VERTEX += surface_tangent * lateral_spread;
 
-			// The crown collapses quickly; the travelling ripple remains and
-			// carries the reaction across the meniscus before the surface settles.
+			// The travelling ripple carries the impact outward as the central
+			// rebound loses energy and the meniscus returns to its idle motion.
 			float ripple_front = impact_age * 1.65;
 			float ripple_band = exp(-pow((impact_distance - ripple_front) / 0.12, 2.0));
 			float ripple_oscillation = sin(impact_age * 25.0 - impact_distance * 9.0);
 			float travelling_ripple = ripple_band * ripple_oscillation * 1.15;
 
 			float impact_wave = (
-				crown_profile
+				connected_rise
 				+ travelling_ripple
 			) * impact_state.x * settle;
 			wave_offset -= impact_wave;
