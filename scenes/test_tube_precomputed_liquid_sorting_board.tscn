@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bnl6l25m6m1fw"]
 
-[ext_resource type="Script" path="res://scripts/test_tube_precomputed_liquid_sorting_board.gd" id="1_board"]
+[ext_resource type="Script" uid="uid://bqvchhwr843ki" path="res://scripts/test_tube_precomputed_liquid_sorting_board.gd" id="1_board"]
 
-[node name="TestTubePrecomputedLiquidSortingBoard" type="Control"]
+[node name="TestTubePrecomputedLiquidSortingBoard" type="Control" unique_id=1676966233]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
