@@ -48,7 +48,7 @@ void vertex() {
 		float surface_irregularity = 0.45 * sin(normalized_x * 19.0 + 0.7)
 			* exp(-pow(normalized_x / 0.55, 2.0));
 		float mound_height = max(
-			0.0,
+			0.85,
 			(main_peak + left_shoulder + right_shoulder - shallow_notch + surface_irregularity)
 			* envelope
 		);
