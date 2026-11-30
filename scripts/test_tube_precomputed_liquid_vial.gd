@@ -9,8 +9,168 @@ const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 )
 const REFERENCE_AREA_CURVE_SAMPLES := 48
 
+class PourImpactEffectLayer extends Control:
+	const IMPACT_DURATION := 0.92
+	const SPLASH_DURATION := 0.28
+	const RIPPLE_DELAY := 0.08
+	const RIPPLE_DURATION := 0.66
+	const RIPPLE_SEGMENTS := 24
+
+	var _active: bool = false
+	var _elapsed: float = 0.0
+	var _strength: float = 0.0
+	var _impact_center: Vector2 = Vector2.ZERO
+	var _surface_tangent: Vector2 = Vector2.RIGHT
+	var _surface_normal: Vector2 = Vector2.DOWN
+	var _surface_radius_x: float = 0.0
+	var _surface_depth: float = 0.0
+	var _impact_color: Color = Color.WHITE
+	var _ripple_points := PackedVector2Array()
+	var _crest_points := PackedVector2Array()
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ripple_points.resize(RIPPLE_SEGMENTS + 1)
+		_crest_points.resize(9)
+
+	func begin_impact(
+		center: Vector2,
+		tangent: Vector2,
+		normal: Vector2,
+		radius_x: float,
+		surface_depth: float,
+		color: Color,
+		strength: float
+	) -> void:
+		_impact_center = center
+		_surface_tangent = tangent.normalized()
+		_surface_normal = normal.normalized()
+		_surface_radius_x = maxf(0.0, radius_x)
+		_surface_depth = maxf(0.0, surface_depth)
+		_impact_color = color
+		_strength = clampf(strength, 0.0, 1.0)
+		_elapsed = 0.0
+		_active = _surface_radius_x > 4.0
+		queue_redraw()
+
+	func advance(delta: float) -> void:
+		if not _active:
+			return
+		_elapsed += delta
+		if _elapsed >= IMPACT_DURATION:
+			_active = false
+		queue_redraw()
+
+	func get_shader_state() -> Vector4:
+		if not _active:
+			return Vector4.ZERO
+		return Vector4(_strength, _elapsed, 0.0, IMPACT_DURATION)
+
+	func _draw() -> void:
+		if not _active:
+			return
+		_draw_splash_crest()
+		_draw_splash_droplets()
+		_draw_surface_ripple()
+
+	func _draw_splash_crest() -> void:
+		if _elapsed >= SPLASH_DURATION:
+			return
+		var fade: float = 1.0 - smoothstep(0.08, SPLASH_DURATION, _elapsed)
+		var crest_height: float = 4.6 * _strength * fade
+		var crest_color := Color(
+			_impact_color.r,
+			_impact_color.g,
+			_impact_color.b,
+			0.80 * fade
+		)
+		for side in [-1.0, 1.0]:
+			for point_index in range(_crest_points.size()):
+				var t: float = float(point_index) / float(_crest_points.size() - 1)
+				var lateral: float = side * lerpf(1.0, 10.0, t)
+				var lift: float = sin(PI * t) * crest_height
+				_crest_points[point_index] = (
+					_impact_center
+					+ _surface_tangent * lateral
+					- _surface_normal * lift
+				)
+			draw_polyline(_crest_points, crest_color, 1.45, true)
+
+	func _draw_splash_droplets() -> void:
+		const DROP_LAUNCH_SPEEDS: Array[float] = [48.0, 57.0, 51.0]
+		const DROP_LATERAL_SPEEDS: Array[float] = [-19.0, 2.0, 18.0]
+		const DROP_DELAY: Array[float] = [0.0, 0.018, 0.036]
+		const DROP_GRAVITY := 178.0
+		for drop_index in range(DROP_LAUNCH_SPEEDS.size()):
+			var age: float = _elapsed - DROP_DELAY[drop_index]
+			if age < 0.0 or age > 0.42:
+				continue
+			var speed: float = DROP_LAUNCH_SPEEDS[drop_index] * _strength
+			var height: float = speed * age - 0.5 * DROP_GRAVITY * age * age
+			if height <= 0.0:
+				continue
+			var lateral: float = DROP_LATERAL_SPEEDS[drop_index] * age
+			var drop_center: Vector2 = (
+				_impact_center
+				+ _surface_tangent * lateral
+				- _surface_normal * height
+			)
+			var fade: float = 1.0 - smoothstep(0.24, 0.42, age)
+			var drop_radius: float = lerpf(1.05, 1.65, _strength) * fade
+			draw_set_transform(
+				drop_center,
+				0.0,
+				Vector2(0.82, 1.42)
+			)
+			draw_circle(
+				Vector2.ZERO,
+				drop_radius,
+				Color(
+					_impact_color.r,
+					_impact_color.g,
+					_impact_color.b,
+					0.88 * fade
+				)
+			)
+			draw_circle(
+				Vector2(-0.38, -0.42),
+				maxf(0.45, drop_radius * 0.28),
+				Color(1.0, 1.0, 0.96, 0.80 * fade)
+			)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	func _draw_surface_ripple() -> void:
+		if _elapsed < RIPPLE_DELAY:
+			return
+		var progress: float = clampf(
+			(_elapsed - RIPPLE_DELAY) / RIPPLE_DURATION,
+			0.0,
+			1.0
+		)
+		var maximum_radius_x: float = minf(_surface_radius_x * 0.72, 38.0)
+		var radius_x: float = lerpf(1.5, maximum_radius_x, progress)
+		var radius_y: float = lerpf(0.8, maxf(3.0, _surface_depth * 0.72), progress)
+		var fade: float = 1.0 - smoothstep(0.32, 1.0, progress)
+		var ripple_color := Color(
+			lerpf(_impact_color.r, 1.0, 0.46),
+			lerpf(_impact_color.g, 1.0, 0.46),
+			lerpf(_impact_color.b, 1.0, 0.46),
+			0.54 * _strength * fade
+		)
+		for point_index in range(_ripple_points.size()):
+			var angle: float = TAU * float(point_index) / float(RIPPLE_SEGMENTS)
+			_ripple_points[point_index] = (
+				_impact_center
+				+ _surface_tangent * (cos(angle) * radius_x)
+				+ _surface_normal * (sin(angle) * radius_y)
+			)
+		draw_polyline(_ripple_points, ripple_color, 1.35, true)
+
+
+
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
+var _impact_effect_layer: PourImpactEffectLayer
 var _liquid_mesh_material: ShaderMaterial
 var _precomputed_mesh_dirty: bool = true
 var _precomputed_mesh_rect := Rect2()
@@ -66,6 +226,12 @@ func _ready() -> void:
 	_active_liquid_mesh_layer.material = _liquid_mesh_material
 	add_child(_active_liquid_mesh_layer)
 	move_child(_active_liquid_mesh_layer, 2)
+
+	_impact_effect_layer = PourImpactEffectLayer.new()
+	_impact_effect_layer.name = "PourImpactEffect"
+	_impact_effect_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_impact_effect_layer)
+	move_child(_impact_effect_layer, 3)
 
 	_update_liquid_mesh_transform()
 
@@ -603,12 +769,51 @@ func _should_redraw_liquid_each_frame() -> bool:
 func _process(delta: float) -> void:
 	super._process(delta)
 
+	if is_instance_valid(_impact_effect_layer):
+		_impact_effect_layer.advance(delta)
+
 	if is_instance_valid(_liquid_mesh_material):
 		_liquid_mesh_material.set_shader_parameter(
 			"liquid_state",
 			Vector4(_surface_wave_phase, _surface_activity, _slosh, 1.0)
 		)
+		_liquid_mesh_material.set_shader_parameter(
+			"impact_state",
+			_impact_effect_layer.get_shader_state()
+		)
 	_update_liquid_mesh_transform()
+
+
+func trigger_pour_impact(impact_color: Color = Color.WHITE, strength: float = 0.82) -> void:
+	if not is_instance_valid(_impact_effect_layer):
+		return
+
+	var rect := _get_vessel_rect()
+	if (
+		_liquid_geometry_dirty
+		or rect != _cached_liquid_rect
+		or absf(_tilt - _cached_liquid_tilt) > LIQUID_TILT_CACHE_EPSILON
+	):
+		_rebuild_cached_liquid_geometry(rect)
+
+	var active_surface: Dictionary = {}
+	for band_value in _cached_liquid_bands:
+		var band: Dictionary = band_value
+		if bool(band["is_surface"]):
+			active_surface = band
+			break
+	if active_surface.is_empty():
+		return
+
+	_impact_effect_layer.begin_impact(
+		active_surface["surface_center"],
+		active_surface["surface_tangent"],
+		active_surface["surface_normal"],
+		float(active_surface["surface_radius_x"]),
+		float(active_surface["surface_depth"]),
+		impact_color,
+		strength
+	)
 
 
 func _draw_liquid(_rect: Rect2) -> void:
@@ -1030,3 +1235,8 @@ func _update_liquid_mesh_transform() -> void:
 		_active_liquid_mesh_layer.position = mesh_position
 		_active_liquid_mesh_layer.rotation = _tilt
 		_active_liquid_mesh_layer.scale = Vector2(_draw_scale, _draw_scale)
+
+	if is_instance_valid(_impact_effect_layer):
+		_impact_effect_layer.position = mesh_position
+		_impact_effect_layer.rotation = _tilt
+		_impact_effect_layer.scale = Vector2(_draw_scale, _draw_scale)
