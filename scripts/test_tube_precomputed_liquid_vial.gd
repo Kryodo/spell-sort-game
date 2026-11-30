@@ -1138,78 +1138,88 @@ func _append_precomputed_pour_mound(
 	radius_y: float,
 	surface_color: Color
 ) -> void:
-	# This is actual filled liquid geometry attached to the top boundary of
-	# the ellipse, not a displacement of the existing surface vertices.
+	# Build the mound as a strip of connected quads rather than triangulating
+	# one closed concave polygon. This avoids zero-length end caps at the
+	# places where the raised contour meets the base ellipse.
 	const MOUND_SEGMENTS := 24
 	const MOUND_LEFT := -0.90
 	const MOUND_RIGHT := 0.90
+	const MOUND_TOE_HEIGHT := 0.85
 
-	var mound_polygon := PackedVector2Array()
-	var mound_colors := PackedColorArray()
-	var mound_uvs := PackedVector2Array()
+	var top_vertices := PackedVector2Array()
+	var base_vertices := PackedVector2Array()
+	var top_colors := PackedColorArray()
+	var base_colors := PackedColorArray()
 
-	# Raised contour, sampled smoothly from left to right.
 	for sample_index in range(MOUND_SEGMENTS + 1):
-		var t: float = float(sample_index) / float(MOUND_SEGMENTS)
-		var normalized_x: float = lerpf(MOUND_LEFT, MOUND_RIGHT, t)
-		var ellipse_height: float = sqrt(
-			maxf(0.0, 1.0 - normalized_x * normalized_x)
-		) * radius_y
-		var mound_height: float = _get_pour_mound_height(normalized_x)
-		var point: Vector2 = (
-			centre
-			+ tangent * (normalized_x * radius_x)
-			- normal * (ellipse_height + mound_height)
-		)
-		mound_polygon.append(point)
-		var highlight_weight: float = clampf(mound_height / 15.0, 0.0, 1.0)
-		mound_colors.append(
-			surface_color.lightened(0.04 + highlight_weight * 0.16)
-		)
-		# Only the raised contour gets the mound deformation marker.
-		mound_uvs.append(Vector2(normalized_x, 1.25))
-
-	# Close the cap along the original ellipse edge. These base vertices
-	# deliberately use no mound marker, so the join remains anchored.
-	for sample_index in range(MOUND_SEGMENTS, -1, -1):
 		var t: float = float(sample_index) / float(MOUND_SEGMENTS)
 		var normalized_x: float = lerpf(MOUND_LEFT, MOUND_RIGHT, t)
 		var ellipse_ratio: float = sqrt(
 			maxf(0.0, 1.0 - normalized_x * normalized_x)
 		)
 		var ellipse_height: float = ellipse_ratio * radius_y
-		var point: Vector2 = (
+		var mound_height: float = maxf(
+			MOUND_TOE_HEIGHT,
+			_get_pour_mound_height(normalized_x)
+		)
+
+		top_vertices.append(
+			centre
+			+ tangent * (normalized_x * radius_x)
+			- normal * (ellipse_height + mound_height)
+		)
+		base_vertices.append(
 			centre
 			+ tangent * (normalized_x * radius_x)
 			- normal * ellipse_height
 		)
-		mound_polygon.append(point)
 
-		# Match the existing ellipse's upper-edge colour exactly at the join.
+		var highlight_weight: float = clampf(mound_height / 15.0, 0.0, 1.0)
+		top_colors.append(
+			surface_color.lightened(0.04 + highlight_weight * 0.16)
+		)
+
+		# Match the existing ellipse's upper-edge colour at the attached base.
 		var normalized_height: float = -ellipse_ratio
 		var front_weight: float = 0.5 + 0.5 * normalized_height
-		mound_colors.append(
+		base_colors.append(
 			surface_color.darkened(0.07).lerp(
 				surface_color.lightened(0.18),
 				front_weight
 			)
 		)
-		mound_uvs.append(Vector2.ZERO)
-
-	var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(
-		mound_polygon
-	)
-	if triangle_indices.is_empty():
-		return
 
 	var vertex_offset: int = _mesh_vertices.size()
-	for point_index in range(mound_polygon.size()):
-		_mesh_vertices.append(mound_polygon[point_index])
-		_mesh_colors.append(mound_colors[point_index])
-		_mesh_uvs.append(mound_uvs[point_index])
+	var base_vertex_offset: int = vertex_offset + top_vertices.size()
 
-	for index_value in triangle_indices:
-		_mesh_indices.append(vertex_offset + int(index_value))
+	for point_index in range(top_vertices.size()):
+		_mesh_vertices.append(top_vertices[point_index])
+		_mesh_colors.append(top_colors[point_index])
+		# Dedicated marker: only the raised contour responds to pour-state easing.
+		_mesh_uvs.append(Vector2(
+			lerpf(MOUND_LEFT, MOUND_RIGHT, float(point_index) / float(MOUND_SEGMENTS)),
+			1.25
+		))
+
+	for point_index in range(base_vertices.size()):
+		_mesh_vertices.append(base_vertices[point_index])
+		_mesh_colors.append(base_colors[point_index])
+		_mesh_uvs.append(Vector2.ZERO)
+
+	# Two triangles per segment. Keeping every quad explicit makes the mound
+	# reliable even when its contour approaches zero height at its ends.
+	for segment_index in range(MOUND_SEGMENTS):
+		var top_left: int = vertex_offset + segment_index
+		var top_right: int = top_left + 1
+		var base_left: int = base_vertex_offset + segment_index
+		var base_right: int = base_left + 1
+
+		_mesh_indices.append(top_left)
+		_mesh_indices.append(top_right)
+		_mesh_indices.append(base_right)
+		_mesh_indices.append(top_left)
+		_mesh_indices.append(base_right)
+		_mesh_indices.append(base_left)
 
 
 func _append_precomputed_pour_droplet(
