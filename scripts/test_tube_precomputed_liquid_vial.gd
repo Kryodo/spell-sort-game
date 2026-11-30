@@ -1106,27 +1106,40 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 
 
 func _get_pour_mound_height(normalized_x: float) -> float:
-	# A broad, soft-sided asymmetric liquid plume: one main rise, a lower
-	# shoulder on either side, and a shallow irregular dip between them.
+	# A whipped-liquid profile: a broad attached foot with several soft,
+	# asymmetric folds and shallow valleys instead of one stretched crest.
 	var left_t: float = clampf((normalized_x + 0.90) / 0.22, 0.0, 1.0)
 	left_t = left_t * left_t * (3.0 - 2.0 * left_t)
 	var right_t: float = clampf((0.90 - normalized_x) / 0.28, 0.0, 1.0)
 	right_t = right_t * right_t * (3.0 - 2.0 * right_t)
 	var envelope: float = left_t * right_t
 
-	var main_peak: float = 13.2 * exp(-pow((normalized_x + 0.105) / 0.235, 2.0))
-	var left_shoulder: float = 3.2 * exp(-pow((normalized_x + 0.39) / 0.145, 2.0))
-	var right_shoulder: float = 5.0 * exp(-pow((normalized_x - 0.22) / 0.17, 2.0))
-	var shallow_notch: float = 1.8 * exp(-pow((normalized_x + 0.005) / 0.062, 2.0))
+	var broad_foot: float = 2.8 * exp(-pow(normalized_x / 0.75, 4.0))
+	var main_peak: float = 15.3 * exp(-pow((normalized_x + 0.13) / 0.155, 2.0))
+	var left_fold: float = 5.8 * exp(-pow((normalized_x + 0.43) / 0.11, 2.0))
+	var right_fold: float = 8.0 * exp(-pow((normalized_x - 0.10) / 0.12, 2.0))
+	var outer_curl: float = 3.8 * exp(-pow((normalized_x - 0.37) / 0.10, 2.0))
+	var left_valley: float = 2.1 * exp(-pow((normalized_x + 0.27) / 0.05, 2.0))
+	var middle_valley: float = 2.1 * exp(-pow((normalized_x + 0.015) / 0.045, 2.0))
+	var right_valley: float = 1.4 * exp(-pow((normalized_x - 0.245) / 0.045, 2.0))
 	var surface_irregularity: float = (
-		0.45
-		* sin(normalized_x * 19.0 + 0.7)
+		0.28
+		* sin(normalized_x * 18.0 + 0.7)
 		* exp(-pow(normalized_x / 0.55, 2.0))
 	)
 	return maxf(
 		0.0,
-		(main_peak + left_shoulder + right_shoulder - shallow_notch + surface_irregularity)
-		* envelope
+		(
+			broad_foot
+			+ main_peak
+			+ left_fold
+			+ right_fold
+			+ outer_curl
+			- left_valley
+			- middle_valley
+			- right_valley
+			+ surface_irregularity
+		) * envelope
 	)
 
 
@@ -1141,7 +1154,7 @@ func _append_precomputed_pour_mound(
 	# Build the mound as a strip of connected quads rather than triangulating
 	# one closed concave polygon. This avoids zero-length end caps at the
 	# places where the raised contour meets the base ellipse.
-	const MOUND_SEGMENTS := 24
+	const MOUND_SEGMENTS := 40
 	const MOUND_LEFT := -0.90
 	const MOUND_RIGHT := 0.90
 	const MOUND_TOE_HEIGHT := 0.85
@@ -1174,9 +1187,9 @@ func _append_precomputed_pour_mound(
 			- normal * ellipse_height
 		)
 
-		var highlight_weight: float = clampf(mound_height / 15.0, 0.0, 1.0)
+		var highlight_weight: float = clampf(mound_height / 18.0, 0.0, 1.0)
 		top_colors.append(
-			surface_color.lightened(0.04 + highlight_weight * 0.16)
+			surface_color.lightened(0.05 + highlight_weight * 0.17)
 		)
 
 		# Match the existing ellipse's upper-edge colour at the attached base.

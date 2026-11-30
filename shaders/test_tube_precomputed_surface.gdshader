@@ -37,20 +37,33 @@ void vertex() {
 	} else if (UV.y > 1.2) {
 		// Only the extra crest contour moves. The ellipse and body boundary stay put.
 		float normalized_x = clamp(UV.x, -0.90, 0.90);
-		float left_envelope = smoothstep(-0.90, -0.68, normalized_x);
-		float right_envelope = 1.0 - smoothstep(0.62, 0.90, normalized_x);
-		float envelope = left_envelope * right_envelope;
+		float left_t = smoothstep(-0.90, -0.68, normalized_x);
+		float right_t = 1.0 - smoothstep(0.62, 0.90, normalized_x);
+		float envelope = left_t * right_t;
 
-		float main_peak = 13.2 * exp(-pow((normalized_x + 0.105) / 0.235, 2.0));
-		float left_shoulder = 3.2 * exp(-pow((normalized_x + 0.39) / 0.145, 2.0));
-		float right_shoulder = 5.0 * exp(-pow((normalized_x - 0.22) / 0.17, 2.0));
-		float shallow_notch = 1.8 * exp(-pow((normalized_x + 0.005) / 0.062, 2.0));
-		float surface_irregularity = 0.45 * sin(normalized_x * 19.0 + 0.7)
+		float broad_foot = 2.8 * exp(-pow(normalized_x / 0.75, 4.0));
+		float main_peak = 15.3 * exp(-pow((normalized_x + 0.13) / 0.155, 2.0));
+		float left_fold = 5.8 * exp(-pow((normalized_x + 0.43) / 0.11, 2.0));
+		float right_fold = 8.0 * exp(-pow((normalized_x - 0.10) / 0.12, 2.0));
+		float outer_curl = 3.8 * exp(-pow((normalized_x - 0.37) / 0.10, 2.0));
+		float left_valley = 2.1 * exp(-pow((normalized_x + 0.27) / 0.05, 2.0));
+		float middle_valley = 2.1 * exp(-pow((normalized_x + 0.015) / 0.045, 2.0));
+		float right_valley = 1.4 * exp(-pow((normalized_x - 0.245) / 0.045, 2.0));
+		float surface_irregularity = 0.28 * sin(normalized_x * 18.0 + 0.7)
 			* exp(-pow(normalized_x / 0.55, 2.0));
 		float mound_height = max(
 			0.85,
-			(main_peak + left_shoulder + right_shoulder - shallow_notch + surface_irregularity)
-			* envelope
+			(
+				broad_foot
+				+ main_peak
+				+ left_fold
+				+ right_fold
+				+ outer_curl
+				- left_valley
+				- middle_valley
+				- right_valley
+				+ surface_irregularity
+			) * envelope
 		);
 
 		// The contour is real mesh geometry; this only animates its tiny
@@ -68,16 +81,17 @@ void vertex() {
 		float wave_two = sin(liquid_state.x * 1.37 - normalized_x * 6.3) * secondary_wave;
 		float wave_offset = (wave_one + wave_two) * edge_envelope * 0.20;
 
-		// A low ripple travels outward across the undistorted receiving surface.
+		// A clearer liquid wave leaves the mound's foot and spreads across
+		// the same receiving surface, with a raised front and a soft trailing dip.
 		if (pour_state.x > 0.001) {
-			float ripple_age = mod(pour_state.y, 0.74);
-			float ripple_front = ripple_age * 0.92;
-			float ripple_distance = abs(normalized_x + 0.105);
-			float ripple_crest = exp(-pow((ripple_distance - ripple_front) / 0.060, 2.0));
-			float ripple_trough = exp(-pow((ripple_distance - ripple_front - 0.085) / 0.070, 2.0));
+			float ripple_age = mod(pour_state.y, 0.82);
+			float ripple_front = ripple_age * 0.86;
+			float ripple_distance = abs(normalized_x + 0.13);
+			float ripple_crest = exp(-pow((ripple_distance - ripple_front) / 0.055, 2.0));
+			float ripple_trough = exp(-pow((ripple_distance - ripple_front - 0.078) / 0.060, 2.0));
 			float travelling_ripple = (
-				ripple_crest - 0.34 * ripple_trough
-			) * 0.72 * exp(-ripple_age * 1.35);
+				ripple_crest - 0.42 * ripple_trough
+			) * 1.55 * exp(-ripple_age * 1.2);
 			wave_offset -= travelling_ripple * pour_state.x;
 		}
 
