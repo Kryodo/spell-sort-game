@@ -1076,6 +1076,66 @@ func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false)
 		surface_animation_marker
 	)
 
+	if impact_enabled:
+		_append_precomputed_splash_droplets(
+			centre,
+			tangent,
+			normal,
+			radius_x,
+			radius_y,
+			liquid_color
+		)
+
+
+func _append_precomputed_splash_droplets(
+	centre: Vector2,
+	tangent: Vector2,
+	normal: Vector2,
+	radius_x: float,
+	radius_y: float,
+	liquid_color: Color
+) -> void:
+	# Small teardrop polygons are stored in the same dynamic liquid mesh.
+	# Their UV marker selects ballistic motion and alpha in the shared shader.
+	var normalized_offsets := [-0.12, -0.22, 0.10, 0.19]
+	var size_scales := [1.0, 0.68, 0.82, 0.60]
+
+	for drop_index in range(normalized_offsets.size()):
+		var normalized_x: float = float(normalized_offsets[drop_index])
+		var size_scale: float = float(size_scales[drop_index])
+		var surface_height: float = sqrt(
+			maxf(0.0, 1.0 - normalized_x * normalized_x)
+		) * radius_y
+		var origin: Vector2 = (
+			centre
+			+ tangent * (normalized_x * radius_x)
+			+ normal * surface_height
+		)
+		var droplet_polygon := PackedVector2Array([
+			origin + normal * (2.5 * size_scale),
+			origin + tangent * (0.78 * size_scale) + normal * (0.45 * size_scale),
+			origin + tangent * (0.88 * size_scale) - normal * (1.15 * size_scale),
+			origin - tangent * (0.88 * size_scale) - normal * (1.15 * size_scale),
+			origin - tangent * (0.78 * size_scale) + normal * (0.45 * size_scale)
+		])
+		var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(
+			droplet_polygon
+		)
+		if triangle_indices.is_empty():
+			continue
+
+		var vertex_offset: int = _mesh_vertices.size()
+		var droplet_color: Color = liquid_color.lightened(
+			0.12 + float(drop_index) * 0.025
+		)
+		for point in droplet_polygon:
+			_mesh_vertices.append(point)
+			_mesh_colors.append(droplet_color)
+			_mesh_uvs.append(Vector2(normalized_x, 2.0))
+
+		for index_value in triangle_indices:
+			_mesh_indices.append(vertex_offset + int(index_value))
+
 
 func _append_precomputed_surface_ribbon(
 	edge_points: PackedVector2Array,

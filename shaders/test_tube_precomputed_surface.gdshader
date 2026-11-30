@@ -5,10 +5,33 @@ uniform vec2 surface_normal = vec2(0.0, -1.0);
 uniform vec4 liquid_state = vec4(0.0, 0.18, 0.0, 1.0);
 uniform vec4 impact_state = vec4(0.0, 0.0, 0.0, 0.0);
 
+varying float splash_particle_alpha;
+
 void vertex() {
-	// UV.y marks the active meniscus, its clipped highlights, and the
-	// matching upper edge of the liquid body. All move as one continuous surface.
-	if (UV.y > 0.5) {
+	splash_particle_alpha = 1.0;
+
+	// These extra triangles belong to the active liquid mesh itself.
+	// They launch from the meniscus and fade as droplets, not as an overlay.
+	if (UV.y > 1.5) {
+		splash_particle_alpha = 0.0;
+		if (impact_state.x > 0.001 && impact_state.y < impact_state.w) {
+			float impact_age = max(impact_state.y, 0.0);
+			float flight_age = max(impact_age - 0.035, 0.0);
+			float launch = smoothstep(0.035, 0.080, impact_age);
+			float ballistic_height = max(
+				0.0,
+				78.0 * flight_age - 195.0 * flight_age * flight_age
+			);
+			float outward_travel = 12.0 * flight_age + 48.0 * flight_age * flight_age;
+			float outward_direction = sign(UV.x - impact_state.z);
+			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
+			VERTEX += surface_normal * ballistic_height;
+			VERTEX += surface_tangent * outward_direction * outward_travel;
+			splash_particle_alpha = launch * (
+				1.0 - smoothstep(0.25, 0.43, impact_age)
+			);
+		}
+	} else if (UV.y > 0.5) {
 		float normalized_x = clamp(UV.x, -1.0, 1.0);
 		float edge_envelope = pow(max(0.0, 1.0 - normalized_x * normalized_x), 0.55);
 		float maximum_wave = 0.35 + liquid_state.y * 2.25 + abs(liquid_state.z) * 1.35;
@@ -17,49 +40,59 @@ void vertex() {
 		float wave_two = sin(liquid_state.x * 1.37 - normalized_x * 6.3) * secondary_wave;
 		float wave_offset = (wave_one + wave_two) * edge_envelope * 0.20;
 
-		// The impact profile is applied to the exposed meniscus and its
-		// matching body boundary, never to the hidden lower colour surfaces.
+		// The impact is a short liquid breakup: a narrow central jet, two
+		// uneven side tongues, and small troughs between the raised sheets.
+		// This replaces the broad spring-like rebound that looked gelatinous.
 		if (UV.y > 0.8 && impact_state.x > 0.001 && impact_state.y < impact_state.w) {
 			float impact_age = max(impact_state.y, 0.0);
-			float impact_distance = abs(normalized_x - impact_state.z);
-			float settle = 1.0 - smoothstep(0.50, impact_state.w, impact_age);
+			float relative_x = normalized_x - impact_state.z;
+			float impact_distance = abs(relative_x);
+			float settle = 1.0 - smoothstep(0.56, impact_state.w, impact_age);
 
-			// A short impact compression is followed by a stronger, damped
-			// vertical rebound concentrated around the stream contact point.
-			// The surrounding trough keeps the raised centre connected to the
-			// liquid instead of making it read like a detached spike.
-			float central_core = exp(-pow(impact_distance / 0.16, 2.0));
-			float contact_compression = 2.4 * exp(-pow(impact_age / 0.038, 2.0));
-			float rebound_oscillation = sin(impact_age * 21.0) * exp(-impact_age * 4.8);
-			float vertical_rebound = central_core * (
-				contact_compression - rebound_oscillation * 9.5
-			);
-			float surrounding_trough = exp(-pow((impact_distance - 0.22) / 0.105, 2.0))
-				* 1.35 * exp(-impact_age * 5.2);
-			float connected_rise = vertical_rebound + surrounding_trough;
+			float contact_pulse = exp(-pow(impact_age / 0.032, 2.0));
+			float crest_envelope = smoothstep(0.012, 0.065, impact_age)
+				* exp(-impact_age * 4.8);
 
-			// Keep only a restrained tangential spread; the visible response
-			// should read primarily as a compact upward-and-back bounce.
-			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
-			float lateral_envelope = exp(-pow(impact_distance / 0.34, 4.0))
-				* exp(-impact_age * 5.0);
-			float lateral_direction = smoothstep(-0.15, 0.15, normalized_x - impact_state.z) * 2.0 - 1.0;
-			float lateral_spread = lateral_direction
-				* 0.48 * lateral_envelope * impact_state.x;
-			VERTEX += surface_tangent * lateral_spread;
+			float central_jet = exp(-pow(relative_x / 0.085, 2.0)) * 14.0;
+			float left_tongue = exp(-pow((relative_x + 0.17) / 0.075, 2.0)) * 6.0;
+			float right_tongue = exp(-pow((relative_x - 0.13) / 0.065, 2.0)) * 4.3;
+			float left_recess = exp(-pow((relative_x + 0.29) / 0.075, 2.0)) * 2.1;
+			float right_recess = exp(-pow((relative_x - 0.25) / 0.070, 2.0)) * 1.5;
+			float irregular_splash = (
+				central_jet
+				+ left_tongue
+				+ right_tongue
+				- left_recess
+				- right_recess
+			) * crest_envelope;
 
-			// The travelling ripple carries the impact outward as the central
-			// rebound loses energy and the meniscus returns to its idle motion.
-			float ripple_front = impact_age * 1.65;
-			float ripple_band = exp(-pow((impact_distance - ripple_front) / 0.12, 2.0));
-			float ripple_oscillation = sin(impact_age * 25.0 - impact_distance * 9.0);
-			float travelling_ripple = ripple_band * ripple_oscillation * 1.15;
+			// A brief inward contact dip precedes the outward liquid breakup.
+			float contact_cavity = -3.5
+				* exp(-pow(relative_x / 0.12, 2.0))
+				* contact_pulse;
 
-			float impact_wave = (
-				connected_rise
+			// Keep the travelling ring subdued; it is residual water movement,
+			// not the main bouncing shape.
+			float ripple_front = impact_age * 1.35;
+			float ripple_band = exp(-pow((impact_distance - ripple_front) / 0.105, 2.0));
+			float ripple_oscillation = sin(impact_age * 24.0 - impact_distance * 9.0);
+			float travelling_ripple = ripple_band * ripple_oscillation
+				* 0.32 * exp(-impact_age * 5.0);
+
+			wave_offset += (
+				irregular_splash
+				+ contact_cavity
 				+ travelling_ripple
 			) * impact_state.x * settle;
-			wave_offset -= impact_wave;
+
+			// The shoulders peel slightly outward as the splash rises.
+			vec2 surface_tangent = vec2(surface_normal.y, -surface_normal.x);
+			float lateral_envelope = exp(-pow(impact_distance / 0.36, 4.0))
+				* crest_envelope;
+			float lateral_direction = smoothstep(-0.02, 0.02, relative_x) * 2.0 - 1.0;
+			float lateral_spread = lateral_direction * 1.4
+				* lateral_envelope * impact_state.x;
+			VERTEX += surface_tangent * lateral_spread;
 		}
 
 		VERTEX += surface_normal * wave_offset;
@@ -67,6 +100,6 @@ void vertex() {
 }
 
 void fragment() {
-	// Preserve the mesh's per-vertex liquid gradient without sampling a texture.
 	COLOR = COLOR;
+	COLOR.a *= splash_particle_alpha;
 }
