@@ -13,8 +13,10 @@ const TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
 
 # One dynamic stream mesh with transparent outer rails and a saturated centre.
 const STREAM_POINT_COUNT := 56
-const STREAM_RAIL_OFFSETS := [-1.42, -0.72, 0.0, 0.72, 1.42]
-const STREAM_RAIL_ALPHA := [0.0, 0.74, 1.0, 0.74, 0.0]
+const STREAM_RAIL_OFFSETS := [-1.0, -0.72, 0.0, 0.72, 1.0]
+const STREAM_RAIL_ALPHA := [1.0, 1.0, 1.0, 1.0, 1.0]
+const STREAM_RAIL_VALUE_OFFSETS := [-0.085, -0.025, 0.075, 0.015, -0.065]
+const STREAM_RAIL_SATURATION_SCALES := [1.0, 1.0, 0.92, 1.0, 1.0]
 
 
 class SlotMarkerSurface extends Control:
@@ -1608,65 +1610,44 @@ func _get_pour_stream_start(source: Control) -> Vector2:
 	return source.call("get_mouth_position_in_parent", pose) + outlet_direction * 1.6
 
 
-func _get_stream_curve_controls(
-	source: Control,
-	start: Vector2,
-	finish: Vector2
-) -> PackedVector2Array:
-	var span: Vector2 = finish - start
-	var source_pose: Vector2 = source.call("get_pose")
-	var outlet_direction: Vector2 = Vector2.UP.rotated(source_pose.y).normalized()
-	var source_handle: float = clampf(span.length() * 0.07, 7.0, 14.0)
-	var arrival_handle: float = clampf(span.length() * 0.09, 10.0, 28.0)
-
-	# Follow the mouth for only a short distance. Gravity takes over quickly,
-	# keeping the path compact and the receiver contact inside its opening.
-	var control_one: Vector2 = (
-		start
-		+ outlet_direction * source_handle
-		+ Vector2(0.0, source_handle * 0.24)
-	)
-	var control_two: Vector2 = finish - Vector2(span.x * 0.02, arrival_handle)
-	return PackedVector2Array([control_one, control_two])
-
-
 func _get_stream_half_width(t: float) -> float:
-	var fullness: float = pow(maxf(0.0, sin(PI * t)), 0.62)
-	var source_taper: float = lerpf(0.82, 1.0, smoothstep(0.0, 0.16, t))
-	var receiver_taper: float = lerpf(0.78, 1.0, 1.0 - smoothstep(0.84, 1.0, t))
-	var gentle_flow: float = 1.0 + 0.015 * sin(t * TAU * 1.25 + _pour_progress * PI)
-	return (3.6 + 4.8 * fullness) * source_taper * receiver_taper * gentle_flow
+	var fullness: float = pow(maxf(0.0, sin(PI * t)), 0.70)
+	var source_taper: float = lerpf(0.88, 1.0, smoothstep(0.0, 0.16, t))
+	var receiver_taper: float = lerpf(0.82, 1.0, 1.0 - smoothstep(0.84, 1.0, t))
+	var gentle_flow: float = 1.0 + 0.012 * sin(t * TAU * 1.25 + _pour_progress * PI)
+	return (2.8 + 3.6 * fullness) * source_taper * receiver_taper * gentle_flow
 
 
 func _create_stream_mesh() -> void:
 	_stream_colors.clear()
 	_stream_indices.clear()
 
-	var middle_color: Color = Color.from_hsv(
-		_pour_color.h,
-		_pour_color.s,
-		clampf(_pour_color.v + 0.035, 0.0, 1.0),
-		1.0
-	)
-	var core_color: Color = Color.from_hsv(
-		_pour_color.h,
-		_pour_color.s,
-		clampf(_pour_color.v + 0.075, 0.0, 1.0),
-		1.0
-	)
-	var rail_colors: Array[Color] = [
-		Color(_pour_color.r, _pour_color.g, _pour_color.b, 0.0),
-		Color(middle_color.r, middle_color.g, middle_color.b, float(STREAM_RAIL_ALPHA[1])),
-		Color(core_color.r, core_color.g, core_color.b, float(STREAM_RAIL_ALPHA[2])),
-		Color(middle_color.r, middle_color.g, middle_color.b, float(STREAM_RAIL_ALPHA[3])),
-		Color(_pour_color.r, _pour_color.g, _pour_color.b, 0.0)
-	]
-
-	for _point_index in range(STREAM_POINT_COUNT):
-		for rail_color in rail_colors:
-			_stream_colors.append(rail_color)
-
+	# Build a crisp, fully opaque silhouette. Subtle HSV value shifts create
+	# darker liquid edges and a brighter central body without a blur halo.
 	var rail_count: int = STREAM_RAIL_OFFSETS.size()
+	for point_index in range(STREAM_POINT_COUNT):
+		var stream_t: float = float(point_index) / float(STREAM_POINT_COUNT - 1)
+		var longitudinal_tone: float = 0.022 * sin(PI * stream_t) - 0.012 * stream_t
+		for rail_index in range(rail_count):
+			var rail_saturation: float = clampf(
+				_pour_color.s * float(STREAM_RAIL_SATURATION_SCALES[rail_index]),
+				0.0,
+				1.0
+			)
+			var rail_value: float = clampf(
+				_pour_color.v
+				+ float(STREAM_RAIL_VALUE_OFFSETS[rail_index])
+				+ longitudinal_tone,
+				0.0,
+				1.0
+			)
+			_stream_colors.append(Color.from_hsv(
+				_pour_color.h,
+				rail_saturation,
+				rail_value,
+				float(STREAM_RAIL_ALPHA[rail_index])
+			))
+
 	for segment_index in range(STREAM_POINT_COUNT - 1):
 		for rail_index in range(rail_count - 1):
 			var a: int = segment_index * rail_count + rail_index
@@ -1701,30 +1682,12 @@ func _create_stream_mesh() -> void:
 	_stream_shape.mesh = _stream_mesh
 
 
-func _update_stream_body_mesh(
-	start: Vector2,
-	control_one: Vector2,
-	control_two: Vector2,
-	finish: Vector2
-) -> void:
+func _update_stream_body_mesh(start: Vector2, finish: Vector2) -> void:
 	var rail_count: int = STREAM_RAIL_OFFSETS.size()
+	var normal := Vector2.RIGHT
 	for sample_index in range(STREAM_POINT_COUNT):
 		var t: float = float(sample_index) / float(STREAM_POINT_COUNT - 1)
-		var centre: Vector2 = _get_stream_centre_point(
-			start,
-			control_one,
-			control_two,
-			finish,
-			t
-		)
-		var tangent: Vector2 = _get_stream_tangent(
-			control_one,
-			start,
-			control_two,
-			finish,
-			t
-		)
-		var normal := Vector2(-tangent.y, tangent.x)
+		var centre := Vector2(start.x, lerpf(start.y, finish.y, t))
 		var half_width: float = _get_stream_half_width(t)
 		for rail_index in range(rail_count):
 			var vertex_index: int = sample_index * rail_count + rail_index
@@ -1752,46 +1715,45 @@ func _update_stream() -> void:
 	var target: Control = bottle_nodes[_pour_target]
 	var start: Vector2 = _get_pour_stream_start(source)
 	var surface_contact: Vector2 = target.call("get_liquid_surface_position_in_parent")
-	# Extend a couple of pixels into the receiving liquid to avoid a flat-cut end.
-	var finish: Vector2 = surface_contact + Vector2(0.0, 2.2)
-	var span: Vector2 = finish - start
-	if span.length() < 1.0:
+
+	# Gravity pulls the stream straight down. The source spout is already staged
+	# over the receiver's opening, so keep its x coordinate fixed to avoid a curve.
+	var impact_point := Vector2(start.x, surface_contact.y)
+	var finish := Vector2(start.x, surface_contact.y + 2.2)
+	if finish.y <= start.y + 1.0:
 		return
 
-	var controls: PackedVector2Array = _get_stream_curve_controls(source, start, finish)
-	var control_one: Vector2 = controls[0]
-	var control_two: Vector2 = controls[1]
-	_update_stream_body_mesh(start, control_one, control_two, finish)
-
+	_update_stream_body_mesh(start, finish)
 	if DEBUG_BARE_POUR_STREAM:
 		return
 
-	# A short rounded specular glint travels along the stream. No permanent
-	# full-length white line is drawn.
+	# A short rounded specular glint travels down the straight stream.
 	var glint_progress: float = clampf(_pour_progress, 0.0, 1.0)
 	var glint_start: float = lerpf(0.06, 0.78, glint_progress)
 	var glint_end: float = minf(0.96, glint_start + 0.14)
 	var glint_points := PackedVector2Array()
 	const GLINT_SAMPLES := 9
 	for index in range(GLINT_SAMPLES):
-		var glint_t: float = lerpf(glint_start, glint_end, float(index) / float(GLINT_SAMPLES - 1))
-		glint_points.append(_get_stream_centre_point(start, control_one, control_two, finish, glint_t))
+		var glint_t: float = lerpf(
+			glint_start,
+			glint_end,
+			float(index) / float(GLINT_SAMPLES - 1)
+		)
+		glint_points.append(Vector2(start.x, lerpf(start.y, finish.y, glint_t)))
 	_stream_glint.points = glint_points
-	_stream_glint.default_color = Color(1.0, 1.0, 1.0, 0.46 * sin(PI * glint_progress))
+	_stream_glint.default_color = Color(1.0, 1.0, 1.0, 0.42 * sin(PI * glint_progress))
 
 	for index in range(_stream_drops.size()):
 		var travel: float = clampf(_pour_progress * 1.5 - float(index) * 0.25, 0.0, 1.0)
-		var drop_position: Vector2 = _get_stream_centre_point(
-			start, control_one, control_two, finish, travel
-		)
+		var drop_position := Vector2(start.x, lerpf(start.y, finish.y, travel))
 		var drop: Polygon2D = _stream_drops[index]
 		drop.position = drop_position
-		drop.rotation = atan2(span.y, span.x) + PI * 0.5
+		drop.rotation = 0.0
 		drop.scale = Vector2(
 			0.75 + 0.25 * sin(PI * travel),
 			0.90 + 0.4 * sin(PI * travel)
 		)
-		drop.color = Color(1.0, 1.0, 1.0, 0.46 * sin(PI * travel))
+		drop.color = Color(1.0, 1.0, 1.0, 0.42 * sin(PI * travel))
 
 	var ring_radius: float = 4.5 + 13.0 * _pour_progress
 	var ring_alpha: float = 0.16 * sin(PI * _pour_progress)
@@ -1799,52 +1761,10 @@ func _update_stream() -> void:
 	for index in range(25):
 		var angle: float = TAU * float(index) / 24.0
 		ring_points.append(
-			surface_contact + Vector2(cos(angle) * ring_radius, sin(angle) * ring_radius * 0.42)
+			impact_point + Vector2(cos(angle) * ring_radius, sin(angle) * ring_radius * 0.42)
 		)
 	_splash_ring.points = ring_points
 	_splash_ring.default_color = Color(1.0, 1.0, 1.0, ring_alpha)
-
-
-func _update_bare_stream() -> void:
-	# Diagnostic path: exercise only the same dynamic stream body.
-	if _pour_source < 0 or _pour_target < 0:
-		return
-	var source: Control = bottle_nodes[_pour_source]
-	var target: Control = bottle_nodes[_pour_target]
-	var start: Vector2 = _get_pour_stream_start(source)
-	var surface_contact: Vector2 = target.call("get_liquid_surface_position_in_parent")
-	var finish: Vector2 = surface_contact + Vector2(0.0, 2.2)
-	var controls: PackedVector2Array = _get_stream_curve_controls(source, start, finish)
-	_update_stream_body_mesh(start, controls[0], controls[1], finish)
-func _get_stream_centre_point(
-	start: Vector2,
-	control_one: Vector2,
-	control_two: Vector2,
-	finish: Vector2,
-	t: float
-) -> Vector2:
-	# Diagnostic: remove the spatial centreline drift while preserving the
-	# original adaptive sampling, ribbon width, glow and all other FX.
-	return start.bezier_interpolate(control_one, control_two, finish, t)
-
-
-func _get_stream_tangent(
-	control_one: Vector2,
-	start: Vector2,
-	control_two: Vector2,
-	finish: Vector2,
-	t: float
-) -> Vector2:
-	# Analytic cubic-Bezier derivative avoids a sample-spacing-dependent normal.
-	var inverse_t: float = 1.0 - t
-	var tangent: Vector2 = (
-		3.0 * inverse_t * inverse_t * (control_one - start)
-		+ 6.0 * inverse_t * t * (control_two - control_one)
-		+ 3.0 * t * t * (finish - control_two)
-	)
-	if tangent.length_squared() <= 0.000001:
-		tangent = finish - start
-	return tangent.normalized()
 
 
 func _load_level() -> void:
