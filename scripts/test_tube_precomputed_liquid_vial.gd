@@ -1052,6 +1052,44 @@ func _append_precomputed_surface(band: Dictionary) -> void:
 			radius_x
 		)
 
+	# Retain the original rim strokes when the connected boundary fallback is used.
+	var rear_edge := PackedVector2Array()
+	var front_edge := PackedVector2Array()
+	var half_samples: int = int(LIQUID_SURFACE_SAMPLES / 2)
+	for sample_index in range(half_samples + 1):
+		var t: float = float(sample_index) / float(half_samples)
+		var rear_angle: float = PI + PI * t
+		var front_angle: float = PI * t
+		rear_edge.append(
+			centre
+			+ tangent * (cos(rear_angle) * radius_x)
+			+ normal * (sin(rear_angle) * radius_y)
+		)
+		front_edge.append(
+			centre
+			+ tangent * (cos(front_angle) * radius_x)
+			+ normal * (sin(front_angle) * radius_y)
+		)
+	var liquid_alpha: float = float(band["liquid_alpha"])
+	var rear_color: Color = liquid_color.darkened(0.30)
+	rear_color.a = 0.42 * liquid_alpha
+	_append_precomputed_surface_ribbon(
+		rear_edge,
+		1.1,
+		rear_color,
+		centre,
+		tangent,
+		radius_x
+	)
+	_append_precomputed_surface_ribbon(
+		front_edge,
+		1.2,
+		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
+		centre,
+		tangent,
+		radius_x
+	)
+
 
 func _append_precomputed_shared_boundary_surface(
 	band: Dictionary,
@@ -1081,6 +1119,9 @@ func _append_precomputed_shared_boundary_surface(
 			maxf(0.0, 1.0 - normalized_x * normalized_x)
 		)
 		upper_edge.append(point - normal * ellipse_height)
+
+	for point_index in range(upper_edge.size() - 1, -1, -1):
+		surface_polygon.append(upper_edge[point_index])
 
 	# Preserve the original chamber clipping so the upper arc cannot escape
 	# through the shoulder when the bottle is tilted.
