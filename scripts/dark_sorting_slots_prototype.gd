@@ -1543,7 +1543,7 @@ func _set_pour_progress(progress: float) -> void:
 	# liquid surface. Empty vials therefore wait until the first liquid arrives.
 	if not _pour_impact_triggered and target_level >= 0.04:
 		if target.has_method("trigger_pour_impact"):
-			target.call("trigger_pour_impact", _pour_color, 0.82)
+			target.call("trigger_pour_impact", 0.82)
 		_pour_impact_triggered = true
 
 
