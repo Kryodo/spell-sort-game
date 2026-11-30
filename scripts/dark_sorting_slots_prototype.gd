@@ -596,7 +596,6 @@ var _pour_amount: int = 0
 var _pour_progress: float = 0.0
 var _pour_color: Color = Color.WHITE
 var _pour_stream_active: bool = false
-var _pour_impact_triggered: bool = false
 var _pour_source_mouth_anchor: Vector2 = Vector2.ZERO
 var _pour_direction: float = 1.0
 
@@ -1334,7 +1333,6 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_pour_target = target_index
 	_pour_amount = int(details["amount"])
 	_pour_progress = 0.0
-	_pour_impact_triggered = false
 	_pour_source_preview = bottle_contents[source_index].duplicate()
 	_pour_target_preview = bottle_contents[target_index].duplicate()
 
@@ -1487,7 +1485,6 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_pour_source = -1
 	_pour_target = -1
 	_pour_progress = 0.0
-	_pour_impact_triggered = false
 	is_animating = false
 
 	if round_complete:
@@ -1510,7 +1507,6 @@ func _set_pour_progress(progress: float) -> void:
 		_pour_progress
 	)
 	var source: Control = bottle_nodes[_pour_source]
-	var target: Control = bottle_nodes[_pour_target]
 
 	# The bottle angle follows the current fill level, so the newly exposed
 	# lower colour gets a progressively steeper pour instead of reusing one pose.
@@ -1536,15 +1532,8 @@ func _set_pour_progress(progress: float) -> void:
 	source.position = _pour_source_mouth_anchor - mouth_local + Vector2(0.0, bottle_dip)
 
 	source.call("set_preview", _pour_source_preview, source_level)
-	target.call("set_preview", _pour_target_preview, target_level)
+	bottle_nodes[_pour_target].call("set_preview", _pour_target_preview, target_level)
 	_update_stream()
-
-	# Start one lightweight impact event once the receiver has a visible
-	# liquid surface. Empty vials therefore wait until the first liquid arrives.
-	if not _pour_impact_triggered and target_level >= 0.04:
-		if target.has_method("trigger_pour_impact"):
-			target.call("trigger_pour_impact", 0.82)
-		_pour_impact_triggered = true
 
 
 func _build_stream_layers() -> void:

@@ -12,10 +12,6 @@ const REFERENCE_AREA_CURVE_SAMPLES := 48
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
 var _liquid_mesh_material: ShaderMaterial
-const POUR_IMPACT_DURATION := 0.92
-var _pour_impact_active: bool = false
-var _pour_impact_elapsed: float = 0.0
-var _pour_impact_strength: float = 0.0
 var _precomputed_mesh_dirty: bool = true
 var _precomputed_mesh_rect := Rect2()
 var _precomputed_mesh_tilt: float = 999.0
@@ -104,27 +100,16 @@ func _ensure_precomputed_geometry_cache(rect: Rect2) -> void:
 func setup(index: int, label: String, variant: int, palette: Dictionary, contents: Array) -> void:
 	_clear_precomputed_geometry_cache()
 	super.setup(index, label, variant, palette, contents)
-	_reset_pour_impact()
 
 
 func set_contents(contents: Array) -> void:
 	_clear_precomputed_geometry_cache()
 	super.set_contents(contents)
-	_reset_pour_impact()
-
-
-func _reset_pour_impact() -> void:
-	_pour_impact_active = false
-	_pour_impact_elapsed = 0.0
-	_pour_impact_strength = 0.0
-	if is_instance_valid(_liquid_mesh_material):
-		_liquid_mesh_material.set_shader_parameter("impact_state", Vector4.ZERO)
 
 
 func set_vial_art(texture: Texture2D) -> void:
 	_clear_precomputed_geometry_cache()
 	super.set_vial_art(texture)
-	_reset_pour_impact()
 
 
 func _get_cached_boundary_offset(
@@ -618,55 +603,12 @@ func _should_redraw_liquid_each_frame() -> bool:
 func _process(delta: float) -> void:
 	super._process(delta)
 
-	if _pour_impact_active:
-		_pour_impact_elapsed += delta
-		if _pour_impact_elapsed >= POUR_IMPACT_DURATION:
-			_pour_impact_active = false
-
 	if is_instance_valid(_liquid_mesh_material):
 		_liquid_mesh_material.set_shader_parameter(
 			"liquid_state",
 			Vector4(_surface_wave_phase, _surface_activity, _slosh, 1.0)
 		)
-		var impact_state := Vector4.ZERO
-		if _pour_impact_active:
-			impact_state = Vector4(
-				_pour_impact_strength,
-				_pour_impact_elapsed,
-				0.0,
-				POUR_IMPACT_DURATION
-			)
-		_liquid_mesh_material.set_shader_parameter("impact_state", impact_state)
 	_update_liquid_mesh_transform()
-
-
-func trigger_pour_impact(strength: float = 0.82) -> void:
-	var rect := _get_vessel_rect()
-	if (
-		_liquid_geometry_dirty
-		or rect != _cached_liquid_rect
-		or absf(_tilt - _cached_liquid_tilt) > LIQUID_TILT_CACHE_EPSILON
-	):
-		_rebuild_cached_liquid_geometry(rect)
-
-	# Only react when the receiving vial has a real, exposed top-colour ellipse.
-	var has_exposed_surface: bool = false
-	for band_value in _cached_liquid_bands:
-		var band: Dictionary = band_value
-		if bool(band["is_surface"]) and float(band["surface_radius_x"]) > 4.0:
-			has_exposed_surface = true
-			break
-	if not has_exposed_surface:
-		return
-
-	_pour_impact_strength = clampf(strength, 0.0, 1.0)
-	_pour_impact_elapsed = 0.0
-	_pour_impact_active = _pour_impact_strength > 0.001
-	if is_instance_valid(_liquid_mesh_material):
-		_liquid_mesh_material.set_shader_parameter(
-			"impact_state",
-			Vector4(_pour_impact_strength, 0.0, 0.0, POUR_IMPACT_DURATION)
-		)
 
 
 func _draw_liquid(_rect: Rect2) -> void:
@@ -677,7 +619,6 @@ func _draw_liquid(_rect: Rect2) -> void:
 		if is_instance_valid(_active_liquid_mesh_layer):
 			_active_liquid_mesh_layer.mesh = null
 			_active_liquid_mesh_layer.visible = false
-		_reset_pour_impact()
 		_active_mesh_cached_colors.clear()
 		_active_mesh_cached_uvs.clear()
 		_active_mesh_cached_indices.clear()
@@ -706,8 +647,9 @@ func _draw_liquid(_rect: Rect2) -> void:
 	if _cached_liquid_bands.is_empty():
 		return
 
-	# Procedural window bubbles remain omitted from this performance test.
-	# The impact response is now part of the active liquid boundary and meniscus shader.
+	# This first mesh pass intentionally omits the procedural window bubbles
+	# and surface-impact ripples. They remain intact in the reference renderer;
+	# excluding them here isolates the cost and appearance of cached liquid geometry.
 
 
 func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
@@ -757,7 +699,7 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 		for band_index in range(active_band_start):
 			var band: Dictionary = _cached_liquid_bands[band_index]
 			if bool(band["is_layer_surface"]):
-				_append_precomputed_surface(band, false)
+				_append_precomputed_surface(band)
 
 		for band_index in range(active_band_start):
 			var band: Dictionary = _cached_liquid_bands[band_index]
@@ -780,18 +722,16 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 	var active_surface: Dictionary = {}
 	for band_index in range(active_band_start, _cached_liquid_bands.size()):
 		var band: Dictionary = _cached_liquid_bands[band_index]
+		_append_precomputed_polygon(
+			band["polygon"],
+			band["vertex_colors"],
+			false
+		)
 		if bool(band["is_surface"]):
-			_append_precomputed_active_liquid_body_polygon(band, rect)
 			active_surface = band
-		else:
-			_append_precomputed_polygon(
-				band["polygon"],
-				band["vertex_colors"],
-				false
-			)
 
 	if not active_surface.is_empty():
-		_append_precomputed_surface(active_surface, true)
+		_append_precomputed_surface(active_surface)
 		_liquid_mesh_material.set_shader_parameter(
 			"surface_normal",
 			active_surface["surface_normal"]
@@ -883,70 +823,13 @@ func _valid_liquid_polygons(polygons: Array) -> Array[PackedVector2Array]:
 	return valid_polygons
 
 
-func _append_precomputed_active_liquid_body_polygon(
-	band: Dictionary,
-	rect: Rect2
-) -> void:
-	var polygon: PackedVector2Array = band["polygon"]
-	var vertex_colors: PackedColorArray = band["vertex_colors"]
-	if polygon.size() < 3 or vertex_colors.size() != polygon.size():
-		return
-
-	var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(polygon)
-	if triangle_indices.is_empty() or triangle_indices.size() % 3 != 0:
-		return
-
-	var surface_center: Vector2 = band["surface_center"]
-	var surface_tangent: Vector2 = band["surface_tangent"]
-	var surface_normal: Vector2 = band["surface_normal"]
-	var surface_radius_x: float = maxf(1.0, float(band["surface_radius_x"]))
-	var boundary_offset: float = float(band["surface_boundary_offset"])
-	var curve_depth: float = float(band["surface_curve_depth"])
-	var gravity_center: Vector2 = rect.get_center()
-	var tangent_span: float = (
-		absf(surface_tangent.x) * rect.size.x * 0.5
-		+ absf(surface_tangent.y) * rect.size.y * 0.5
-		+ 8.0
-	)
-
-	var vertex_offset: int = _mesh_vertices.size()
-	for point_index in range(polygon.size()):
-		var point: Vector2 = polygon[point_index]
-		_mesh_vertices.append(point)
-		_mesh_colors.append(vertex_colors[point_index])
-
-		var tangent_distance: float = (point - gravity_center).dot(surface_tangent)
-		var curve_position: float = tangent_distance / maxf(1.0, tangent_span)
-		var expected_boundary_offset: float = boundary_offset + (
-			curve_depth * maxf(0.0, 1.0 - curve_position * curve_position)
-		)
-		var point_normal_offset: float = (point - gravity_center).dot(surface_normal)
-		var is_surface_boundary: bool = absf(
-			point_normal_offset - expected_boundary_offset
-		) <= 1.8
-
-		if is_surface_boundary:
-			var normalized_x: float = clampf(
-				(point - surface_center).dot(surface_tangent) / surface_radius_x,
-				-1.0,
-				1.0
-			)
-			_mesh_uvs.append(Vector2(normalized_x, 0.85))
-		else:
-			_mesh_uvs.append(Vector2.ZERO)
-
-	for index_value in triangle_indices:
-		_mesh_indices.append(vertex_offset + int(index_value))
-
-
 func _append_precomputed_polygon(
 	polygon: PackedVector2Array,
 	vertex_colors: PackedColorArray,
 	is_animated_surface: bool,
 	surface_centre: Vector2 = Vector2.ZERO,
 	surface_tangent: Vector2 = Vector2.RIGHT,
-	surface_radius_x: float = 1.0,
-	surface_animation_marker: float = 1.0
+	surface_radius_x: float = 1.0
 ) -> void:
 	if polygon.size() < 3 or vertex_colors.size() != polygon.size():
 		return
@@ -968,7 +851,7 @@ func _append_precomputed_polygon(
 				-1.0,
 				1.0
 			)
-			_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
+			_mesh_uvs.append(Vector2(normalized_x, 1.0))
 		else:
 			_mesh_uvs.append(Vector2.ZERO)
 
@@ -976,7 +859,7 @@ func _append_precomputed_polygon(
 		_mesh_indices.append(vertex_offset + int(index_value))
 
 
-func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false) -> void:
+func _append_precomputed_surface(band: Dictionary) -> void:
 	var centre: Vector2 = band["surface_center"]
 	var tangent: Vector2 = band["surface_tangent"]
 	var normal: Vector2 = band["surface_normal"]
@@ -1002,7 +885,6 @@ func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false)
 	)
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = liquid_color.lightened(0.06)
-	var surface_animation_marker: float = 1.0 if impact_enabled else 0.6
 
 	for clipped_value in clipped_surfaces:
 		var clipped_surface: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
@@ -1029,8 +911,7 @@ func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false)
 			true,
 			centre,
 			tangent,
-			radius_x,
-			surface_animation_marker
+			radius_x
 		)
 
 	# Both edge ribbons use the same clipping as the reference renderer, but
@@ -1062,8 +943,7 @@ func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false)
 		rear_color,
 		centre,
 		tangent,
-		radius_x,
-		surface_animation_marker
+		radius_x
 	)
 	_append_precomputed_surface_ribbon(
 		front_edge,
@@ -1071,8 +951,7 @@ func _append_precomputed_surface(band: Dictionary, impact_enabled: bool = false)
 		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
 		centre,
 		tangent,
-		radius_x,
-		surface_animation_marker
+		radius_x
 	)
 
 
@@ -1082,8 +961,7 @@ func _append_precomputed_surface_ribbon(
 	color: Color,
 	surface_centre: Vector2,
 	surface_tangent: Vector2,
-	surface_radius_x: float,
-	surface_animation_marker: float
+	surface_radius_x: float
 ) -> void:
 	if edge_points.size() < 2:
 		return
@@ -1130,8 +1008,7 @@ func _append_precomputed_surface_ribbon(
 			true,
 			surface_centre,
 			surface_tangent,
-			surface_radius_x,
-			surface_animation_marker
+			surface_radius_x
 		)
 
 
@@ -1153,4 +1030,3 @@ func _update_liquid_mesh_transform() -> void:
 		_active_liquid_mesh_layer.position = mesh_position
 		_active_liquid_mesh_layer.rotation = _tilt
 		_active_liquid_mesh_layer.scale = Vector2(_draw_scale, _draw_scale)
-
