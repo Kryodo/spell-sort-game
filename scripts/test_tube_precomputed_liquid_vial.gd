@@ -1023,7 +1023,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		_cached_chamber_polygon
 	)
 	var liquid_color: Color = band["fill_color"]
-	var surface_color: Color = liquid_color.lightened(0.06)
+	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
 	var surface_animation_marker: float = 1.0 if pour_effect_enabled else 0.6
 
 	for clipped_value in clipped_surfaces:
@@ -1041,7 +1041,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 			var front_weight: float = 0.5 + 0.5 * normalized_height
 			surface_colors.append(
 				surface_color.darkened(0.07).lerp(
-					surface_color.lightened(0.18),
+					_liquid_color_with_value_offset(surface_color, 0.08),
 					front_weight
 				)
 			)
@@ -1188,7 +1188,7 @@ func _append_precomputed_pour_mound(
 
 		var highlight_weight: float = clampf(mound_height / 18.0, 0.0, 1.0)
 		top_colors.append(
-			surface_color.lightened(0.05 + highlight_weight * 0.17)
+			_liquid_color_with_value_offset(surface_color, 0.025 + highlight_weight * 0.085)
 		)
 
 		# Match the existing ellipse's upper-edge colour at the attached base.
@@ -1250,7 +1250,7 @@ func _append_precomputed_pour_ripple(
 
 	var inner_color: Color = liquid_color.darkened(0.18)
 	inner_color.a *= 0.82 * liquid_alpha
-	var outer_color: Color = liquid_color.lightened(0.30)
+	var outer_color: Color = _liquid_color_with_value_offset(liquid_color, 0.12)
 	outer_color.a *= 0.94 * liquid_alpha
 
 	for segment_index in range(RIPPLE_SEGMENTS):
@@ -1309,8 +1309,9 @@ func _append_precomputed_pour_droplet(
 			+ normal * (radius_y * 0.08 - mound_height - 1.6)
 		)
 		var vertex_offset: int = _mesh_vertices.size()
-		var droplet_color: Color = liquid_color.lightened(
-			0.16 + float(drop_index) * 0.045
+		var droplet_color: Color = _liquid_color_with_value_offset(
+			liquid_color,
+			0.07 + float(drop_index) * 0.025
 		)
 		var droplet_uv := Vector2(landing_x, 2.0 + start_x)
 

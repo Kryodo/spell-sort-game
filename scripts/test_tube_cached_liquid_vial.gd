@@ -1639,11 +1639,11 @@ func _build_cached_liquid_band(
 			LIQUID_BAND_FADE_HEIGHT,
 			band_amount * rect.size.y / float(CAPACITY)
 		)
-	var fill_color: Color = liquid_color.lerp(liquid_color.lightened(0.12), 0.10)
+	var fill_color: Color = _liquid_color_with_value_offset(liquid_color, 0.015)
 	fill_color.a *= band_alpha
 	var edge_color: Color = fill_color.darkened(0.10)
 	var bottom_color: Color = fill_color.darkened(0.045)
-	var center_color: Color = fill_color.lightened(0.18)
+	var center_color: Color = _liquid_color_with_value_offset(fill_color, 0.10)
 
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
@@ -1774,7 +1774,7 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 
 	var surface_polygon := PackedVector2Array()
 	var liquid_color: Color = band["fill_color"]
-	var surface_color: Color = liquid_color.lightened(0.06)
+	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
 	for sample_index in range(LIQUID_SURFACE_SAMPLES):
 		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
 		var normalized_x: float = cos(angle)
@@ -1806,7 +1806,7 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 			var front_weight: float = 0.5 + 0.5 * normalized_height
 			surface_colours.append(
 				surface_color.darkened(0.07).lerp(
-					surface_color.lightened(0.18),
+					_liquid_color_with_value_offset(surface_color, 0.08),
 					front_weight
 				)
 			)

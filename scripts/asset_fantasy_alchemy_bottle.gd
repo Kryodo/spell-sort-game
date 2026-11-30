@@ -1088,11 +1088,11 @@ func _build_cached_liquid_band(
 			y
 		))
 
-	var fill_color: Color = liquid_color.lerp(liquid_color.lightened(0.12), 0.10)
+	var fill_color: Color = _liquid_color_with_value_offset(liquid_color, 0.015)
 	fill_color.a *= band_alpha
 	var edge_color: Color = fill_color.darkened(0.10)
 	var bottom_color: Color = fill_color.darkened(0.045)
-	var center_color: Color = fill_color.lightened(0.18)
+	var center_color: Color = _liquid_color_with_value_offset(fill_color, 0.10)
 
 	var vertex_colors := PackedColorArray()
 	for sample_index in range(LIQUID_SURFACE_SAMPLES + 1):
@@ -1159,7 +1159,7 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 	draw_polygon(surface_polygon, surface_colours)
 
 	var fill_color: Color = band["fill_color"]
-	var surface_color: Color = fill_color.lightened(0.34)
+	var surface_color: Color = _liquid_color_with_value_offset(fill_color, 0.11)
 	surface_color.a = (0.12 + _surface_activity * 0.05 + absf(_slosh) * 0.025) * fill_color.a
 	draw_polyline(wave_edge, surface_color, 1.1, true)
 
@@ -1564,7 +1564,7 @@ func _draw_liquid_surface_reflection(rect: Rect2) -> void:
 
 	# One restrained reflection that borrows the active top essence hue.
 	# Avoid the separate white glow stroke, which reads like a hard divider.
-	var surface_color: Color = _get_top_liquid_color().lightened(0.16)
+	var surface_color: Color = _liquid_color_with_value_offset(_get_top_liquid_color(), 0.055)
 	var appearance_alpha: float = smoothstep(0.0, LIQUID_APPEARANCE_FADE_LEVEL, _liquid_level)
 	surface_color.a = 0.22 * appearance_alpha
 	draw_polyline(surface_points, surface_color, maxf(1.0, rect.size.x * 0.012), true)

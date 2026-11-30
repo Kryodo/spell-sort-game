@@ -7,13 +7,13 @@ const BOTTLE_SOURCE_SIZE := Vector2(116.0, 365.0)
 # A-G are the standard essences used by the expandable track. D is also the
 # Dusk result used by the alchemy transmutation levels.
 const PALETTE := {
-	"A": Color(0.13, 0.83, 0.79, 1.0), # Tide — luminous turquoise
-	"B": Color(0.98, 0.39, 0.20, 1.0), # Ember — saturated coral orange
-	"C": Color(0.65, 0.44, 0.98, 1.0), # Moon — vivid amethyst
-	"D": Color(0.35, 0.79, 0.47, 1.0), # Moss / Dusk result — enchanted green
-	"E": Color(0.98, 0.69, 0.22, 1.0), # Amber — rich golden yellow
-	"F": Color(0.32, 0.60, 0.99, 1.0), # Azure — bright alchemical blue
-	"G": Color(0.89, 0.39, 0.78, 1.0)  # Violet — glowing orchid
+	"A": Color(0.092, 0.920, 0.873, 1.0), # Tide — vivid turquoise
+	"B": Color(0.980, 0.313, 0.098, 1.0), # Ember — fiery coral orange
+	"C": Color(0.525, 0.235, 0.980, 1.0), # Moon — saturated amethyst
+	"D": Color(0.225, 0.900, 0.409, 1.0), # Moss / Dusk result — lush emerald
+	"E": Color(0.980, 0.651, 0.118, 1.0), # Amber — rich golden yellow
+	"F": Color(0.176, 0.512, 0.980, 1.0), # Azure — vivid alchemical blue
+	"G": Color(0.960, 0.230, 0.799, 1.0)  # Violet — brilliant orchid
 }
 
 const TRACK_A_LEVELS := [

@@ -77,6 +77,17 @@ func set_preview(contents: Array, level: float) -> void:
 	_liquid_level = clampf(level, 0.0, float(CAPACITY))
 	queue_redraw()
 
+
+func _liquid_color_with_value_offset(color: Color, value_offset: float) -> Color:
+	# Adjust brightness in HSV so highlights retain the essence's saturation.
+	return Color.from_hsv(
+		color.h,
+		color.s,
+		clampf(color.v + value_offset, 0.0, 1.0),
+		color.a
+	)
+
+
 func set_pour_refraction_visible(_visible: bool) -> void:
 	# Optional vessel-specific optical detail; standard vessels have none.
 	pass
@@ -507,7 +518,7 @@ func _draw_liquid_band(
 		right_contour.append(Vector2(strip_rect.end.x, strip_bottom))
 
 		var depth_factor: float = 0.07 + 0.08 * sin(PI * (float(strip_index) + 0.5) / float(LIQUID_BAND_STRIPS))
-		var fill_color: Color = liquid_color.lerp(liquid_color.lightened(0.15), depth_factor)
+		var fill_color: Color = _liquid_color_with_value_offset(liquid_color, depth_factor * 0.10)
 		draw_rect(strip_rect, fill_color, true, -1.0, false)
 
 		var side_width: float = minf(2.2, half_width * 0.08)
@@ -583,10 +594,10 @@ func _draw_wavy_surface_fill(
 	for index in range(bottom_edge.size() - 1, -1, -1):
 		surface_polygon.append(bottom_edge[index])
 
-	var surface_color: Color = liquid_color.lerp(liquid_color.lightened(0.18), 0.16)
+	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
 	draw_colored_polygon(surface_polygon, surface_color)
 
-	var highlight_color: Color = surface_color.lightened(0.35)
+	var highlight_color: Color = _liquid_color_with_value_offset(surface_color, 0.12)
 	highlight_color.a = 0.15 + _surface_activity * 0.07 + absf(_slosh) * 0.035
 	draw_polyline(top_edge, highlight_color, 1.25, true)
 
