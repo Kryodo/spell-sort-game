@@ -780,7 +780,7 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 	var active_surface: Dictionary = {}
 	for band_index in range(active_band_start, _cached_liquid_bands.size()):
 		var band: Dictionary = _cached_liquid_bands[band_index]
-			if bool(band["is_surface"]):
+		if bool(band["is_surface"]):
 			_append_precomputed_active_liquid_body_polygon(band, rect)
 			active_surface = band
 		else:
