@@ -204,8 +204,9 @@ func _draw_release_shimmer(
 func _draw() -> void:
 	if not is_instance_valid(_bottle):
 		return
-	if float(_bottle.get("_liquid_level")) < BOTTLE_CAPACITY - 0.001:
-		return
+	var is_full: bool = (
+		float(_bottle.get("_liquid_level")) >= BOTTLE_CAPACITY - 0.001
+	)
 	if _progress <= 0.001 and not _release_shimmer_active:
 		return
 
@@ -230,7 +231,7 @@ func _draw() -> void:
 
 	# A thin translucent membrane sits inside the mouth, rather than forming
 	# a separate stopper that would obscure the bottle's glass rim.
-	if reveal > 0.001:
+	if reveal > 0.001 and is_full:
 		var outer_glow := _build_ellipse(
 			mouth,
 			rx * 1.26,
@@ -298,7 +299,7 @@ func _draw() -> void:
 			Color(1.0, 0.98, 0.90, 0.86 * reveal)
 		)
 
-	if _glint_active:
+	if _glint_active and is_full:
 		var glint_amount: float = clampf(_glint_elapsed / GLINT_DURATION, 0.0, 1.0)
 		var glint_fade: float = (
 			smoothstep(0.0, 0.12, glint_amount)
