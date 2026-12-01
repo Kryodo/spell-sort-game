@@ -3462,10 +3462,8 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 		_mesh_uvs.clear()
 		_mesh_indices.clear()
 
-		# Hidden layer ellipses are laid down first. The completed bodies
-		# composite over them from bottom to top, matching the original order.
-		for band_index in range(active_band_start):
-			var band: Dictionary = _cached_liquid_bands[band_index]
+		# Completed colour bodies composite bottom to top. Their shared curved
+		# boundaries meet directly; only the exposed top colour gets a meniscus.
 		for band_index in range(active_band_start):
 			var band: Dictionary = _cached_liquid_bands[band_index]
 			_append_precomputed_polygon(
