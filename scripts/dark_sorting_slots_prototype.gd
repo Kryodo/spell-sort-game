@@ -975,7 +975,8 @@ func _build_interface() -> void:
 	_bottle_completion_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_bottle_completion_effects.z_index = 13
 	add_child(_bottle_completion_effects)
-	set_process(true)
+	# The board only needs frame processing during an active drag or pour stream.
+	set_process(false)
 
 
 func _make_label(
@@ -1333,6 +1334,7 @@ func _begin_drag(pointer: Vector2) -> void:
 		tool_selected_vial = -1
 		selected_vial = index
 		is_dragging = true
+		set_process(true)
 		drag_origin = slot_positions[index]
 		grab_offset = pointer - vial.position
 		_drag_pointer = pointer
@@ -1401,6 +1403,11 @@ func _process(delta: float) -> void:
 
 	if _pour_stream_active:
 		_update_stream()
+
+	# Drag following and stream geometry are the only work owned by this loop.
+	# Tweens and bottle animations continue independently while the board sleeps.
+	if not _pour_stream_active and not (selected_vial >= 0 and is_dragging and not is_animating):
+		set_process(false)
 
 
 func _refresh_drag_target() -> void:
@@ -1626,6 +1633,7 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	# Hide the receiver's far-base refraction while moving liquid is visible.
 	target.call("set_pour_refraction_visible", false)
 	_pour_stream_active = true
+	set_process(true)
 	if target.has_method("set_pour_surface_active"):
 		target.call("set_pour_surface_active", true, 0.82)
 	# Fix the vertex colours for this pour; subsequent frames only move vertices.
