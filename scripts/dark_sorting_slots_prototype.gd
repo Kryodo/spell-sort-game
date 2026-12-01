@@ -418,9 +418,9 @@ class BottleCompletionEffects extends Control:
 	const MOTE_DURATION := 1.18
 	const MOTE_STAGGER := 0.075
 	const ORBIT_TURNS := 1.55
-	const DUST_MOTE_COUNT := 18
+	const DUST_MOTE_COUNT := 28
 	const VEIL_SPIRAL_TURNS := 1.55
-	const VEIL_TRAIL_LENGTH := 0.78
+	const VEIL_TRAIL_LENGTH := 0.82
 
 	var _bottles: Array = []
 	var _palette: Dictionary = {}
@@ -477,6 +477,34 @@ class BottleCompletionEffects extends Control:
 			set_process(false)
 		queue_redraw()
 
+	func _build_ribbon_polygon(points: PackedVector2Array, half_width: float) -> PackedVector2Array:
+		var left_edge := PackedVector2Array()
+		var right_edge := PackedVector2Array()
+		var polygon := PackedVector2Array()
+		if points.size() < 2:
+			return polygon
+
+		for point_index in range(points.size()):
+			var tangent: Vector2
+			if point_index == 0:
+				tangent = (points[1] - points[0]).normalized()
+			elif point_index == points.size() - 1:
+				tangent = (points[point_index] - points[point_index - 1]).normalized()
+			else:
+				tangent = (points[point_index + 1] - points[point_index - 1]).normalized()
+			var progress: float = float(point_index) / float(points.size() - 1)
+			var taper: float = lerpf(0.22, 1.0, pow(maxf(0.0, sin(PI * progress)), 0.42))
+			var offset: Vector2 = tangent.rotated(PI * 0.5) * half_width * taper
+			left_edge.append(points[point_index] + offset)
+			right_edge.append(points[point_index] - offset)
+
+		for point in left_edge:
+			polygon.append(point)
+		for point_index in range(right_edge.size() - 1, -1, -1):
+			polygon.append(right_edge[point_index])
+		return polygon
+
+
 	func _draw() -> void:
 		for animation in _animations:
 			var vial_index: int = int(animation["vial_index"])
@@ -530,73 +558,73 @@ class BottleCompletionEffects extends Control:
 						rise_y + cos(rise * TAU * 3.4 + elapsed * 4.8) * 1.2
 					))
 
-				# Bright energy ribbon: warm bloom, essence-coloured body, hot champagne core.
-				draw_polyline(
+				# Filled, tapered ribbon bodies replace the thin paired line silhouette.
+				var primary_cloud: PackedVector2Array = _build_ribbon_polygon(
 					veil_points,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.30 * veil_fade),
-					20.0,
-					true
+					vessel_rect.size.x * 0.23
 				)
-				draw_polyline(
+				var primary_body: PackedVector2Array = _build_ribbon_polygon(
 					veil_points,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.42 * veil_fade),
-					9.0,
-					true
+					vessel_rect.size.x * 0.15
 				)
-				draw_polyline(
+				var primary_core: PackedVector2Array = _build_ribbon_polygon(
 					veil_points,
-					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.94 * veil_fade),
-					2.6,
-					true
+					vessel_rect.size.x * 0.065
 				)
-				draw_polyline(
-					veil_points,
-					Color(1.0, 0.99, 0.91, 0.88 * veil_fade),
-					1.1,
-					true
+				draw_colored_polygon(
+					primary_cloud,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.16 * veil_fade)
+				)
+				draw_colored_polygon(
+					primary_body,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.24 * veil_fade)
+				)
+				draw_colored_polygon(
+					primary_core,
+					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.26 * veil_fade)
 				)
 
-				# The second crossing ribbon is softer, but still catches bright light.
-				draw_polyline(
+				# A wider, softer back sweep makes the helix feel volumetric rather than linear.
+				var echo_cloud: PackedVector2Array = _build_ribbon_polygon(
 					veil_echo_points,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.18 * veil_fade),
-					16.0,
-					true
+					vessel_rect.size.x * 0.19
 				)
-				draw_polyline(
+				var echo_body: PackedVector2Array = _build_ribbon_polygon(
 					veil_echo_points,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.27 * veil_fade),
-					7.0,
-					true
+					vessel_rect.size.x * 0.11
 				)
-				draw_polyline(
-					veil_echo_points,
-					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.62 * veil_fade),
-					1.8,
-					true
+				draw_colored_polygon(
+					echo_cloud,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.095 * veil_fade)
+				)
+				draw_colored_polygon(
+					echo_body,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.15 * veil_fade)
 				)
 
 			# Fine fairy-dust motes ride the moving veil, with a few brighter twinkles.
 			for dust_index in range(DUST_MOTE_COUNT):
-				var dust_progress: float = veil_progress - float(dust_index) * 0.055
+				var dust_phase: float = float(dust_index)
+				var dust_progress: float = veil_progress - dust_phase * 0.030
 				if dust_progress <= 0.0:
 					continue
 				var dust_angle: float = (
 					dust_progress * TAU * VEIL_SPIRAL_TURNS
-					+ elapsed * 1.05
-					+ sin(elapsed * 3.4 + float(dust_index) * 1.7) * 0.10
+					+ elapsed * 1.35
+					+ sin(elapsed * 3.4 + dust_phase * 1.7) * 0.13
 				)
-				var dust_phase: float = float(dust_index)
-				var dust_scatter_x: float = sin(elapsed * 4.8 + dust_phase * 2.17) * 5.5
-				var dust_scatter_y: float = cos(elapsed * 5.4 + dust_phase * 1.73) * 3.8
+				var dust_depth: float = 0.5 + 0.5 * cos(dust_angle)
+				var scatter_phase: float = dust_phase * 2.399
+				var scatter_width: float = vessel_rect.size.x * lerpf(0.10, 0.25, 0.5 + 0.5 * sin(scatter_phase))
+				var dust_scatter_x: float = sin(scatter_phase + elapsed * 2.8) * scatter_width
+				var dust_scatter_y: float = cos(scatter_phase * 1.31 + elapsed * 3.6) * vessel_rect.size.y * 0.018
 				var dust_position := Vector2(
 					centre_x + sin(dust_angle) * orbit_radius * 0.94 + dust_scatter_x,
 					lerpf(base_y, neck_y, dust_progress) + dust_scatter_y
 				)
-				var dust_depth: float = 0.5 + 0.5 * cos(dust_angle)
-				var dust_radius: float = lerpf(0.72, 1.18, dust_depth)
-				var dust_twinkle: float = 0.55 + 0.45 * (
-					0.5 + 0.5 * sin(elapsed * 12.0 + dust_phase * 2.2)
+				var dust_radius: float = lerpf(0.92, 1.62, dust_depth)
+				var dust_twinkle: float = 0.42 + 0.58 * (
+					0.5 + 0.5 * sin(elapsed * 13.5 + scatter_phase)
 				)
 				var dust_fade: float = (
 					smoothstep(0.0, 0.08, dust_progress)
@@ -607,51 +635,41 @@ class BottleCompletionEffects extends Control:
 					continue
 				draw_circle(
 					dust_position,
-					dust_radius * 2.8,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.27 * dust_fade * dust_twinkle)
+					dust_radius * 3.6,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.24 * dust_fade * dust_twinkle)
 				)
 				draw_circle(
 					dust_position,
 					dust_radius,
 					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.96 * dust_fade * dust_twinkle)
 				)
-				draw_circle(
-					dust_position + Vector2(-0.25, -0.3),
-					0.42,
-					Color(1.0, 1.0, 0.96, 0.90 * dust_fade * dust_twinkle)
-				)
-				if dust_index % 2 == 0:
+				if dust_index % 3 == 0:
 					var star_pulse: float = pow(
-						maxf(0.0, sin(elapsed * 11.4 + dust_phase * 2.4)),
-						2.6
+						maxf(0.0, sin(elapsed * 11.4 + scatter_phase)),
+						2.2
 					)
-					if star_pulse > 0.20:
-						var star_size: float = 1.8 + star_pulse * 1.8
-						var star_color := Color(
-							1.0,
-							0.96,
-							0.82,
-							0.92 * star_pulse * dust_fade
-						)
+					if star_pulse > 0.22:
+						var star_size: float = 2.0 + star_pulse * 2.1
+						var star_color := Color(1.0, 0.97, 0.86, 0.94 * star_pulse * dust_fade)
 						draw_line(
 							dust_position + Vector2(-star_size, 0.0),
 							dust_position + Vector2(star_size, 0.0),
 							star_color,
-							1.0,
+							1.2,
 							true
 						)
 						draw_line(
 							dust_position + Vector2(0.0, -star_size),
 							dust_position + Vector2(0.0, star_size),
 							star_color,
-							1.0,
+							1.2,
 							true
 						)
 						draw_line(
 							dust_position + Vector2(-star_size * 0.58, -star_size * 0.58),
 							dust_position + Vector2(star_size * 0.58, star_size * 0.58),
 							star_color,
-							0.7,
+							0.8,
 							true
 						)
 
