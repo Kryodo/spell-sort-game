@@ -391,11 +391,10 @@ var _splash_ring: Line2D
 
 var _bottle_completion_effects: Control
 
-const ATELIER_SCENE := "res://scenes/atelier_hub.tscn"
 
 const LIQUID_TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
 
-func _ready() -> void::
+func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	current_track = "B" if launch_track == "B" else "A"
 	current_level = clampi(launch_level, 0, 9)
@@ -1249,7 +1248,7 @@ func _copy_contents_for_counts() -> Dictionary:
 
 
 
-func _refresh_hud() -> void::
+func _refresh_hud() -> void:
 	_refresh_base_hud()
 	_refresh_dark_hud_content()
 	if is_instance_valid(_chapter_label):
