@@ -2222,4 +2222,3 @@ func _select_vial_count(vial_count: int) -> void:
 	current_level = int(VIAL_LEVELS[vial_count])
 	_load_level()
 	_set_status("Showing %d playable vials." % vial_count)
-
