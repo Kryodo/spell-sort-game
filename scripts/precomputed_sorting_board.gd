@@ -615,6 +615,29 @@ func _current_levels() -> Array:
 
 
 
+func _load_base_level() -> void:
+	_clear_level_nodes()
+	level_data = _current_levels()[current_level]
+	bottle_contents = _copy_layout(level_data["contents"])
+	move_history.clear()
+	selected_vial = -1
+	tool_selected_vial = -1
+	is_dragging = false
+	is_animating = false
+	round_complete = false
+	precision_armed = false
+	precision_used = false
+	seal_unlocked = false
+	transmute_used = false
+	recipe_progress = 0
+	move_count = 0
+	locked_label = null
+
+	_build_vial_layout()
+	_refresh_hud()
+	_set_status("Drag a vial onto another vial. A target must be empty or show the same top essence.")
+
+
 func _load_level() -> void:
 	_drag_hover_index = -1
 	_drag_pointer_velocity = Vector2.ZERO
@@ -1246,6 +1269,94 @@ func _copy_contents_for_counts() -> Dictionary:
 			counts[essence] = int(counts.get(essence, 0)) + 1
 	return counts
 
+
+
+func _refresh_base_hud() -> void:
+	if not is_instance_valid(level_label):
+		return
+	var track_name := "FOUR-VIAL" if current_track == "A" else "EXPANDABLE"
+	level_label.text = "%s  %02d / 10" % [track_name, current_level + 1]
+	description_label.text = level_data.get("description", "")
+	move_label.text = "MOVES  %02d" % move_count
+
+	var special := String(level_data.get("special", "classic"))
+	var objective := "Goal: consolidate every essence into one pure vial."
+	if special == "seal":
+		objective = "Goal: make a matching top pair to unlock the SEALED receiver, then purify all three essences."
+	elif special == "recipe":
+		var recipe_text := "TIDE  →  EMBER  →  MOON  →  TIDE"
+		objective = "Recipe progress %d / 4: %s. Then consolidate the remaining essences." % [recipe_progress, recipe_text]
+	elif special == "transmute":
+		objective = "Select the retort vial and transmute the adjacent Tide + Ember pair into Dusk. Then sort."
+	elif special == "master":
+		objective = "Transmute Tide + Ember into Dusk, then use the pipette once before sorting."
+	elif special == "pipette":
+		objective = "Arm the one-use pipette and split a multi-layer top group. This action is required."
+	objective_label.text = objective
+
+	pipette_button.visible = special == "pipette" or special == "master"
+	pipette_button.disabled = precision_used or is_animating
+	pipette_button.text = "PIPETTE ARMED" if precision_armed else ("PIPETTE USED" if precision_used else "PIPETTE  1")
+	transmute_button.visible = special == "transmute" or special == "master"
+	transmute_button.disabled = transmute_used or is_animating
+	transmute_button.text = "TRANSMUTED" if transmute_used else "TRANSMUTE"
+	undo_button.disabled = move_history.is_empty() or is_animating
+	restart_button.disabled = is_animating
+	previous_button.disabled = current_level <= 0 or is_animating
+	next_button.disabled = current_level >= 9 or is_animating
+	next_level_action_button.disabled = current_level >= 9 or is_animating
+	track_a_button.disabled = current_track == "A" or is_animating
+	track_b_button.disabled = current_track == "B" or is_animating
+
+
+func _refresh_dark_hud_content() -> void:
+	if not is_instance_valid(level_label) or not is_instance_valid(_experiment_title):
+		return
+
+	if is_instance_valid(_slot_surface):
+		_slot_surface.set_completion_state(round_complete, bottle_nodes, PALETTE)
+
+	_selected_vial_count = bottle_contents.size()
+	var level_number := current_level + 1
+	_experiment_title.text = String(level_data.get("name", "Alchemy experiment"))
+	if round_complete:
+		level_label.text = "THE OVERGROWN GREENHOUSE  ·  EXPERIMENT COMPLETE"
+		_objective_button.text = "The essences are balanced  ·  View experiment notes  ⌄"
+	else:
+		level_label.text = "CHAPTER I  ·  EXPERIMENT %02d / 10" % level_number
+		_objective_button.text = _short_objective() + "   ⌄"
+
+	description_label.visible = false
+	move_label.visible = false
+	objective_label.visible = false
+	restart_button.visible = false
+
+	var special := String(level_data.get("special", "classic"))
+	var show_undo := not round_complete
+	var show_pipette := not round_complete and (special == "pipette" or special == "master")
+	var show_transmute := not round_complete and (special == "transmute" or special == "master")
+	var show_continue := round_complete
+
+	_transition_action_visibility(undo_button, show_undo, _undo_action_active)
+	_transition_action_visibility(pipette_button, show_pipette, _pipette_action_active)
+	_transition_action_visibility(transmute_button, show_transmute, _transmute_action_active)
+	_transition_action_visibility(next_level_action_button, show_continue, _continue_action_active)
+
+	_undo_action_active = show_undo
+	_pipette_action_active = show_pipette
+	_transmute_action_active = show_transmute
+	_continue_action_active = show_continue
+
+	undo_button.disabled = move_history.is_empty() or is_animating
+	undo_button.configure("undo", "Undo")
+	pipette_button.disabled = precision_used or is_animating
+	pipette_button.configure("pipette", "Used" if precision_used else ("Armed" if precision_armed else "Pipette"))
+	transmute_button.disabled = transmute_used or is_animating
+	transmute_button.configure("transmute", "Done" if transmute_used else "Transmute")
+	next_level_action_button.disabled = is_animating
+	next_level_action_button.configure("continue", "Return" if current_level >= 9 else "Continue")
+
+	_layout_action_buttons()
 
 
 func _refresh_hud() -> void:
