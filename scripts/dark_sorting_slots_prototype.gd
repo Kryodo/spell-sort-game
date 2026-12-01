@@ -418,9 +418,9 @@ class BottleCompletionEffects extends Control:
 	const MOTE_DURATION := 1.18
 	const MOTE_STAGGER := 0.075
 	const ORBIT_TURNS := 1.55
-	const DUST_MOTE_COUNT := 11
+	const DUST_MOTE_COUNT := 18
 	const VEIL_SPIRAL_TURNS := 1.55
-	const VEIL_TRAIL_LENGTH := 0.66
+	const VEIL_TRAIL_LENGTH := 0.78
 
 	var _bottles: Array = []
 	var _palette: Dictionary = {}
@@ -511,50 +511,68 @@ class BottleCompletionEffects extends Control:
 			if veil_progress > veil_start + 0.015 and veil_fade > 0.005:
 				var veil_points := PackedVector2Array()
 				var veil_echo_points := PackedVector2Array()
-				const VEIL_SAMPLES := 33
+				const VEIL_SAMPLES := 41
 				for sample_index in range(VEIL_SAMPLES):
 					var sample_t: float = float(sample_index) / float(VEIL_SAMPLES - 1)
 					var rise: float = lerpf(veil_start, veil_progress, sample_t)
-					var angle: float = rise * TAU * VEIL_SPIRAL_TURNS + elapsed * 1.05
+					var angle: float = rise * TAU * VEIL_SPIRAL_TURNS + elapsed * 1.35
 					var echo_angle: float = angle + PI
 					var rise_y: float = lerpf(base_y, neck_y, rise)
-					veil_points.append(Vector2(
-						centre_x + sin(angle) * orbit_radius * 0.90,
-						rise_y
-					))
+					var ribbon_waver: float = sin(rise * TAU * 4.2 + elapsed * 5.6) * 2.1
+					var ribbon_x: float = (
+						centre_x
+						+ sin(angle) * orbit_radius * 0.94
+						+ ribbon_waver
+					)
+					veil_points.append(Vector2(ribbon_x, rise_y))
 					veil_echo_points.append(Vector2(
-						centre_x + sin(echo_angle) * orbit_radius * 0.82,
-						rise_y
+						centre_x + sin(echo_angle) * orbit_radius * 0.88 - ribbon_waver * 0.72,
+						rise_y + cos(rise * TAU * 3.4 + elapsed * 4.8) * 1.2
 					))
 
+				# Bright energy ribbon: warm bloom, essence-coloured body, hot champagne core.
 				draw_polyline(
 					veil_points,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.15 * veil_fade),
-					10.0,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.30 * veil_fade),
+					20.0,
 					true
 				)
 				draw_polyline(
 					veil_points,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.19 * veil_fade),
-					5.0,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.42 * veil_fade),
+					9.0,
 					true
 				)
 				draw_polyline(
 					veil_points,
-					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.42 * veil_fade),
-					1.25,
+					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.94 * veil_fade),
+					2.6,
+					true
+				)
+				draw_polyline(
+					veil_points,
+					Color(1.0, 0.99, 0.91, 0.88 * veil_fade),
+					1.1,
+					true
+				)
+
+				# The second crossing ribbon is softer, but still catches bright light.
+				draw_polyline(
+					veil_echo_points,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.18 * veil_fade),
+					16.0,
 					true
 				)
 				draw_polyline(
 					veil_echo_points,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.075 * veil_fade),
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.27 * veil_fade),
 					7.0,
 					true
 				)
 				draw_polyline(
 					veil_echo_points,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.09 * veil_fade),
-					3.0,
+					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.62 * veil_fade),
+					1.8,
 					true
 				)
 
@@ -568,15 +586,17 @@ class BottleCompletionEffects extends Control:
 					+ elapsed * 1.05
 					+ sin(elapsed * 3.4 + float(dust_index) * 1.7) * 0.10
 				)
+				var dust_phase: float = float(dust_index)
+				var dust_scatter_x: float = sin(elapsed * 4.8 + dust_phase * 2.17) * 5.5
+				var dust_scatter_y: float = cos(elapsed * 5.4 + dust_phase * 1.73) * 3.8
 				var dust_position := Vector2(
-					centre_x + sin(dust_angle) * orbit_radius * 0.92,
-					lerpf(base_y, neck_y, dust_progress)
-						+ cos(elapsed * 4.2 + float(dust_index) * 1.9) * 1.8
+					centre_x + sin(dust_angle) * orbit_radius * 0.94 + dust_scatter_x,
+					lerpf(base_y, neck_y, dust_progress) + dust_scatter_y
 				)
 				var dust_depth: float = 0.5 + 0.5 * cos(dust_angle)
-				var dust_radius: float = lerpf(0.62, 1.02, dust_depth)
-				var dust_twinkle: float = 0.62 + 0.38 * (
-					0.5 + 0.5 * sin(elapsed * 10.5 + float(dust_index) * 2.2)
+				var dust_radius: float = lerpf(0.72, 1.18, dust_depth)
+				var dust_twinkle: float = 0.55 + 0.45 * (
+					0.5 + 0.5 * sin(elapsed * 12.0 + dust_phase * 2.2)
 				)
 				var dust_fade: float = (
 					smoothstep(0.0, 0.08, dust_progress)
@@ -588,38 +608,50 @@ class BottleCompletionEffects extends Control:
 				draw_circle(
 					dust_position,
 					dust_radius * 2.8,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.17 * dust_fade * dust_twinkle)
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.27 * dust_fade * dust_twinkle)
 				)
 				draw_circle(
 					dust_position,
-					dust_radius * 0.78,
-					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.86 * dust_fade * dust_twinkle)
+					dust_radius,
+					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.96 * dust_fade * dust_twinkle)
 				)
-				if dust_index % 3 == 0:
+				draw_circle(
+					dust_position + Vector2(-0.25, -0.3),
+					0.42,
+					Color(1.0, 1.0, 0.96, 0.90 * dust_fade * dust_twinkle)
+				)
+				if dust_index % 2 == 0:
 					var star_pulse: float = pow(
-						maxf(0.0, sin(elapsed * 7.8 + float(dust_index) * 1.9)),
-						6.0
+						maxf(0.0, sin(elapsed * 11.4 + dust_phase * 2.4)),
+						2.6
 					)
-					if star_pulse > 0.34:
-						var star_size: float = 1.4 + star_pulse * 1.2
+					if star_pulse > 0.20:
+						var star_size: float = 1.8 + star_pulse * 1.8
 						var star_color := Color(
 							1.0,
-							0.94,
-							0.76,
-							0.72 * star_pulse * dust_fade
+							0.96,
+							0.82,
+							0.92 * star_pulse * dust_fade
 						)
 						draw_line(
 							dust_position + Vector2(-star_size, 0.0),
 							dust_position + Vector2(star_size, 0.0),
 							star_color,
-							0.75,
+							1.0,
 							true
 						)
 						draw_line(
 							dust_position + Vector2(0.0, -star_size),
 							dust_position + Vector2(0.0, star_size),
 							star_color,
-							0.75,
+							1.0,
+							true
+						)
+						draw_line(
+							dust_position + Vector2(-star_size * 0.58, -star_size * 0.58),
+							dust_position + Vector2(star_size * 0.58, star_size * 0.58),
+							star_color,
+							0.7,
 							true
 						)
 
@@ -660,13 +692,13 @@ class BottleCompletionEffects extends Control:
 				)
 				draw_circle(
 					position_value,
-					radius * 3.6,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.20 * fade)
+					radius * 4.0,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.32 * fade)
 				)
 				draw_circle(
 					position_value,
-					radius * 2.0,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.22 * fade)
+					radius * 2.2,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.30 * fade)
 				)
 				draw_circle(
 					position_value,
