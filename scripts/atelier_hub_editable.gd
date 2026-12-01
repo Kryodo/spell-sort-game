@@ -14,6 +14,7 @@ func _ready() -> void:
 	_subtitle_label = get_node("RoomUI/Subtitle") as Label
 	_workbench_button = get_node("RoomUI/WorkbenchButton") as Button
 
+	_atlas_button.disabled = not _first_lessons_complete
 	_atlas_button.add_theme_stylebox_override("normal", _empty_style())
 	_atlas_button.add_theme_stylebox_override("hover", _flat_style(
 		Color(0.72, 0.60, 0.37, 0.045),
