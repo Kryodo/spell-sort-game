@@ -142,7 +142,6 @@ const LIQUID_FLOOR_SAMPLES := 32
 
 const LIQUID_FLOOR_DEPTH_RATIO := 0.021
 
-const LIQUID_INTERFACE_CURVE_DEPTH := 1.8
 # Optional experimental outlet-boundary taper (reference only).
 # It nudges internal colour interfaces toward the lower inner wall near the
 # mouth while pouring. The current layer-aware bottle tilt already gives each
@@ -2120,7 +2119,7 @@ func _build_gravity_half_plane(
 			sample_index
 		)
 		var u: float = tangent_distance / tangent_span
-		var curve: float = curve_depth * maxf(0.0, 1.0 - u * u)
+		var curve: float = _get_liquid_boundary_curve_offset(u, curve_depth)
 		var normal_offset: float = offset + curve
 
 		if (
@@ -2388,9 +2387,9 @@ func _get_reference_liquid_area(
 			float(sample_index) / float(REFERENCE_AREA_CURVE_SAMPLES)
 		)
 		var normalized_distance: float = tangent_distance / tangent_span
-		var curve: float = curve_depth * maxf(
-			0.0,
-			1.0 - normalized_distance * normalized_distance
+		var curve: float = _get_liquid_boundary_curve_offset(
+			normalized_distance,
+			curve_depth
 		)
 		boundary.append(
 			centre
@@ -2552,11 +2551,24 @@ func _get_gravity_boundary_offset(
 
 
 func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
-	# A full upright vial reaches the chamber's actual top edge, where the
-	# projected meniscus should span the complete neck-to-shoulder opening.
+	# Internal colour interfaces reuse the vessel floor's curve depth. The
+	# full-capacity top remains the exposed ellipse, not another bowl.
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
-	return LIQUID_INTERFACE_CURVE_DEPTH
+	return _cached_liquid_floor_depth
+
+
+
+func _get_liquid_boundary_curve_offset(
+	normalized_distance: float,
+	curve_depth: float
+) -> float:
+	# Match the chamber floor's half-sine bowl: zero at both walls, deepest
+	# at the centre. Adjacent colours use this exact same boundary profile.
+	var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
+	return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
+
+
 
 
 
@@ -2688,9 +2700,9 @@ func _get_surface_tangent_range(
 			float(sample_index) / float(LIQUID_SURFACE_EXTENT_SAMPLES)
 		)
 		var normalized_distance: float = distance / tangent_span
-		var curve: float = curve_depth * maxf(
-			0.0,
-			1.0 - normalized_distance * normalized_distance
+		var curve: float = _get_liquid_boundary_curve_offset(
+			normalized_distance,
+			curve_depth
 		)
 		var candidate: Vector2 = (
 			centre
@@ -3454,9 +3466,6 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 		# composite over them from bottom to top, matching the original order.
 		for band_index in range(active_band_start):
 			var band: Dictionary = _cached_liquid_bands[band_index]
-			if bool(band["is_layer_surface"]):
-				_append_precomputed_surface(band)
-
 		for band_index in range(active_band_start):
 			var band: Dictionary = _cached_liquid_bands[band_index]
 			_append_precomputed_polygon(
@@ -3618,8 +3627,9 @@ func _append_precomputed_active_liquid_body_polygon(
 
 		var tangent_distance: float = (point - gravity_center).dot(surface_tangent)
 		var curve_position: float = tangent_distance / maxf(1.0, tangent_span)
-		var expected_boundary_offset: float = boundary_offset + (
-			curve_depth * maxf(0.0, 1.0 - curve_position * curve_position)
+		var expected_boundary_offset: float = boundary_offset + _get_liquid_boundary_curve_offset(
+			curve_position,
+			curve_depth
 		)
 		var point_normal_offset: float = (point - gravity_center).dot(surface_normal)
 		var is_surface_boundary: bool = absf(
@@ -4414,7 +4424,6 @@ func _build_cached_liquid_band_base(
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
 			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
-			"is_layer_surface": piece_index == 0,
 			"is_surface": is_surface and piece_index == 0,
 			"is_top_essence": is_surface
 		})
