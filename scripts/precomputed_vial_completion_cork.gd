@@ -10,6 +10,10 @@ const MOUTH_OUTER_HALF_WIDTH_RATIO := 28.0 / 160.0
 const MOUTH_OPENING_HALF_WIDTH_RATIO := 21.4 / 160.0
 const MOUTH_OPENING_HALF_HEIGHT_RATIO := 6.2 / 365.0
 
+const CORK_SOUND_SAMPLE_RATE := 24000
+const CORK_SOUND_DURATION := 0.72
+
+var _audio_player: AudioStreamPlayer
 var _bottle: Control
 var _completed: bool = false
 var _essence_color: Color = Color(0.45, 0.78, 0.75, 1.0)
@@ -33,6 +37,15 @@ func configure(bottle: Control) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	z_index = 4
+
+	# Build this short PCM effect once per cork layer. No audio asset is
+	# imported, and no sample generation runs during gameplay.
+	_audio_player = AudioStreamPlayer.new()
+	_audio_player.name = "CompletionCorkAudio"
+	_audio_player.volume_db = -7.0
+	_audio_player.stream = _build_completion_sound_stream()
+	add_child(_audio_player)
+
 	set_process(false)
 
 
@@ -111,7 +124,116 @@ func _start_release_sparks() -> void:
 	_release_spark_active = true
 
 
+func _play_completion_sound() -> void:
+	if not is_instance_valid(_audio_player) or _audio_player.stream == null:
+		return
+	if _audio_player.playing:
+		_audio_player.stop()
+	_audio_player.play()
+
+
+func _build_completion_sound_stream() -> AudioStreamWAV:
+	var sample_count: int = int(CORK_SOUND_SAMPLE_RATE * CORK_SOUND_DURATION)
+	var samples := PackedFloat32Array()
+	samples.resize(sample_count)
+	samples.fill(0.0)
+
+	var random := RandomNumberGenerator.new()
+	random.seed = 284713
+	var filtered_noise: float = 0.0
+
+	for sample_index in range(sample_count):
+		var time: float = float(sample_index) / float(CORK_SOUND_SAMPLE_RATE)
+		var sample: float = 0.0
+
+		# A quiet, rising air movement as the cork drops toward the mouth.
+		if time < 0.205:
+			var sweep_amount: float = time / 0.205
+			var sweep_envelope: float = sin(sweep_amount * PI)
+			filtered_noise = lerpf(
+				filtered_noise,
+				random.randf_range(-1.0, 1.0),
+				0.16
+			)
+			var sweep_phase: float = TAU * (
+				720.0 * time - 863.4 * time * time
+			)
+			sample += sin(sweep_phase) * 0.025 * sweep_envelope
+			sample += filtered_noise * 0.055 * sweep_envelope
+
+		# Soft, woody seating impact. The low body tone decays quickly;
+		# a very short noise transient gives the impact a defined attack.
+		var impact_age: float = time - 0.195
+		if impact_age >= 0.0:
+			var body_decay: float = exp(-impact_age * 31.0)
+			var body_phase: float = TAU * (
+				96.0 * impact_age - 34.0 * impact_age * impact_age
+			)
+			sample += sin(body_phase) * 0.19 * body_decay
+			if impact_age < 0.018:
+				var click_decay: float = exp(-impact_age * 230.0)
+				sample += random.randf_range(-1.0, 1.0) * 0.035 * click_decay
+
+		# A small secondary wooden tap follows the main seating thump.
+		var tap_age: float = time - 0.255
+		if tap_age >= 0.0:
+			var tap_decay: float = exp(-tap_age * 58.0)
+			sample += sin(TAU * 238.0 * tap_age) * 0.052 * tap_decay
+
+		# Delicate glass resonance at the rim, kept softer than the cork body.
+		var glass_age: float = time - 0.292
+		if glass_age >= 0.0:
+			var glass_decay: float = exp(-glass_age * 39.0)
+			sample += sin(TAU * 1540.0 * glass_age) * 0.026 * glass_decay
+			sample += sin(TAU * 2260.0 * glass_age) * 0.010 * glass_decay
+
+		# Two gentle, slightly overlapping chime partials follow the visual
+		# neck glint. They fade naturally instead of sounding like a UI ping.
+		var chime_age: float = time - 0.425
+		if chime_age >= 0.0:
+			var chime_attack: float = 1.0 - exp(-chime_age * 85.0)
+			var chime_decay: float = exp(-chime_age * 17.0)
+			sample += (
+				sin(TAU * 1318.5 * chime_age)
+				* 0.047
+				* chime_attack
+				* chime_decay
+			)
+			sample += (
+				sin(TAU * 1976.0 * chime_age)
+				* 0.020
+				* chime_attack
+				* chime_decay
+			)
+
+		# A tiny high shimmer trails the glint without adding another hard hit.
+		var shimmer_age: float = time - 0.485
+		if shimmer_age >= 0.0:
+			var shimmer_decay: float = exp(-shimmer_age * 24.0)
+			sample += sin(TAU * 2640.0 * shimmer_age) * 0.010 * shimmer_decay
+
+		samples[sample_index] = clampf(sample, -0.85, 0.85)
+
+	var pcm := PackedByteArray()
+	pcm.resize(sample_count * 2)
+	for sample_index in range(sample_count):
+		var pcm_value: int = int(round(samples[sample_index] * 32767.0))
+		pcm.encode_s16(sample_index * 2, pcm_value)
+
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = CORK_SOUND_SAMPLE_RATE
+	stream.stereo = false
+	stream.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	stream.data = pcm
+	return stream
+
+
 func _animate_to(target: float, duration: float, play_glint: bool) -> void:
+	var should_play_insert_sound: bool = (
+		target > _progress + 0.001
+		and play_glint
+	)
 	_start_progress = _progress
 	_target_progress = target
 	_animation_elapsed = 0.0
@@ -125,6 +247,8 @@ func _animate_to(target: float, duration: float, play_glint: bool) -> void:
 		set_process(false)
 	else:
 		set_process(true)
+	if should_play_insert_sound:
+		_play_completion_sound()
 	queue_redraw()
 
 
