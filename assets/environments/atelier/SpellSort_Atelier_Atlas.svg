@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="420" viewBox="160 260 400 420">
+<defs>
+    <linearGradient id="sanctuary" x1="0" y1="0" x2="0.08" y2="1">
+      <stop offset="0" stop-color="#1b1b13"/>
+      <stop offset="0.38" stop-color="#171a13"/>
+      <stop offset="0.72" stop-color="#101711"/>
+      <stop offset="1" stop-color="#090f0c"/>
+    </linearGradient>
+    <radialGradient id="warmAtmosphere" cx="50%" cy="39%" r="57%">
+      <stop offset="0" stop-color="#85704b" stop-opacity="0.16"/>
+      <stop offset="0.48" stop-color="#5a6540" stop-opacity="0.075"/>
+      <stop offset="1" stop-color="#0b120d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="archRecess" cx="48%" cy="36%" r="66%">
+      <stop offset="0" stop-color="#25281b"/>
+      <stop offset="0.54" stop-color="#141b13"/>
+      <stop offset="1" stop-color="#090f0c"/>
+    </radialGradient>
+    <linearGradient id="archStone" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#37392a"/>
+      <stop offset="0.28" stop-color="#57513a"/>
+      <stop offset="0.52" stop-color="#494b32"/>
+      <stop offset="0.78" stop-color="#514b35"/>
+      <stop offset="1" stop-color="#282d21"/>
+    </linearGradient>
+    <linearGradient id="carvedWood" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#856441"/>
+      <stop offset="0.28" stop-color="#58452f"/>
+      <stop offset="0.68" stop-color="#3b3022"/>
+      <stop offset="1" stop-color="#211e16"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#c1a06a"/>
+      <stop offset="0.34" stop-color="#91744a"/>
+      <stop offset="0.7" stop-color="#5b4b32"/>
+      <stop offset="1" stop-color="#ad8c58"/>
+    </linearGradient>
+    <radialGradient id="atlasInterior" cx="42%" cy="30%" r="74%">
+      <stop offset="0" stop-color="#35402d"/>
+      <stop offset="0.45" stop-color="#1d291e"/>
+      <stop offset="1" stop-color="#0c1511"/>
+    </radialGradient>
+    <linearGradient id="tabletop" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0" stop-color="#655039"/>
+      <stop offset="0.22" stop-color="#493925"/>
+      <stop offset="0.72" stop-color="#30291d"/>
+      <stop offset="1" stop-color="#211e17"/>
+    </linearGradient>
+    <linearGradient id="tableFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b5134"/>
+      <stop offset="0.18" stop-color="#463523"/>
+      <stop offset="0.65" stop-color="#2a241b"/>
+      <stop offset="1" stop-color="#121813"/>
+    </linearGradient>
+    <radialGradient id="tableWarmth" cx="50%" cy="26%" r="72%">
+      <stop offset="0" stop-color="#c18d4d" stop-opacity="0.12"/>
+      <stop offset="0.58" stop-color="#9c7041" stop-opacity="0.045"/>
+      <stop offset="1" stop-color="#9c7041" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#273627"/>
+      <stop offset="0.55" stop-color="#17251a"/>
+      <stop offset="1" stop-color="#0b140e"/>
+    </linearGradient>
+    <radialGradient id="sconceGlow">
+      <stop offset="0" stop-color="#e2ad63" stop-opacity="0.28"/>
+      <stop offset="0.38" stop-color="#c48b4e" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#bd8146" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vignette" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#030705" stop-opacity="0.72"/>
+      <stop offset="0.28" stop-color="#030705" stop-opacity="0"/>
+      <stop offset="0.72" stop-color="#030705" stop-opacity="0"/>
+      <stop offset="1" stop-color="#030705" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="candleWax" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#806d4d"/>
+      <stop offset="0.24" stop-color="#c5ae7a"/>
+      <stop offset="0.62" stop-color="#d7c391"/>
+      <stop offset="1" stop-color="#766345"/>
+    </linearGradient>
+    <linearGradient id="candleBrass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#b99a61"/>
+      <stop offset="0.48" stop-color="#6f5837"/>
+      <stop offset="1" stop-color="#30291d"/>
+    </linearGradient>
+  </defs>
+
+<!-- Atlas shadow and carved walnut surround -->
+  <ellipse cx="360" cy="471" rx="190" ry="202" fill="#030705" opacity="0.55"/>
+  <path d="M360 276C466 276 540 359 540 472C540 583 462 667 360 667C258 667 180 583 180 472C180 359 254 276 360 276Z"
+        fill="#0a100c" stroke="#302a1c" stroke-width="15"/>
+  <path d="M360 287C460 287 528 365 528 472C528 575 456 654 360 654C264 654 192 575 192 472C192 365 260 287 360 287Z"
+        fill="url(#carvedWood)" stroke="#97764c" stroke-opacity="0.54" stroke-width="5"/>
+  <path d="M360 304C449 304 511 374 511 472C511 569 446 636 360 636C274 636 209 569 209 472C209 374 271 304 360 304Z"
+        fill="#24271b" stroke="url(#brass)" stroke-width="4"/>
+  <path d="M360 316C442 316 498 381 498 472C498 560 439 623 360 623C281 623 222 560 222 472C222 381 278 316 360 316Z"
+        fill="url(#atlasInterior)"/>
+  <path d="M360 327C433 327 486 388 486 472C486 552 432 610 360 610C288 610 234 552 234 472C234 388 287 327 360 327Z"
+        fill="none" stroke="#cfb17a" stroke-opacity="0.32" stroke-width="2"/>
+  <path d="M360 342C423 342 471 395 471 472C471 545 420 595 360 595C300 595 249 545 249 472C249 395 297 342 360 342Z"
+        fill="none" stroke="#a0a879" stroke-opacity="0.16" stroke-width="1.5"/>
+
+  <!-- Quiet atlas cartography: organic land shapes and contour lines -->
+  <path d="M276 408C294 382 321 382 339 396C350 407 365 403 375 389C393 373 416 380 431 400C445 418 437 439 419 451C404 462 401 478 413 493C426 510 413 532 395 536C378 540 365 528 350 537C332 549 311 537 306 519C302 505 286 501 275 489C259 473 262 446 277 433Z"
+        fill="#74815a" fill-opacity="0.20" stroke="#b09b69" stroke-opacity="0.22" stroke-width="2"/>
+  <path d="M299 430C318 417 338 420 350 435C364 450 381 450 396 438C411 427 424 438 423 451M291 477C311 462 330 467 339 482C348 498 367 500 382 485C395 472 411 475 422 488"
+        fill="none" stroke="#c1aa77" stroke-opacity="0.19" stroke-width="1.8"/>
+  <path d="M360 350C349 382 350 410 360 441C370 472 372 510 359 592"
+        fill="none" stroke="#c5a873" stroke-opacity="0.19" stroke-width="1.7"/>
+  <path d="M266 472C301 455 331 455 360 472C389 489 419 489 454 472"
+        fill="none" stroke="#c5a873" stroke-opacity="0.16" stroke-width="1.5"/>
+  <path d="M299 375C315 390 337 405 360 472C383 539 406 554 421 570"
+        fill="none" stroke="#7f9a69" stroke-opacity="0.13" stroke-width="2"/>
+  <path d="M421 375C405 390 383 405 360 472C337 539 314 554 299 570"
+        fill="none" stroke="#7f9a69" stroke-opacity="0.13" stroke-width="2"/>
+
+  <!-- Four small brass anchor points make the Atlas feel like an instrument -->
+  <g fill="url(#brass)" stroke="#d3ba83" stroke-opacity="0.36" stroke-width="1">
+    <circle cx="360" cy="304" r="5"/>
+    <circle cx="528" cy="472" r="5"/>
+    <circle cx="360" cy="654" r="5"/>
+    <circle cx="192" cy="472" r="5"/>
+  </g>
+  <g fill="#d2bd8c" fill-opacity="0.28">
+    <circle cx="360" cy="472" r="8"/>
+    <circle cx="360" cy="472" r="3" fill="#e1c58a" fill-opacity="0.48"/>
+  </g>
+</svg>
