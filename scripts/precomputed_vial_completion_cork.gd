@@ -215,31 +215,70 @@ func _draw_release_sparks(
 		)
 
 
+func _draw_impact_flash(
+	mouth: Vector2,
+	head_half_width: float,
+	scale_value: float
+) -> void:
+	var impact_progress: float = clampf((_progress - 0.72) / 0.28, 0.0, 1.0)
+	if impact_progress <= 0.001:
+		return
+	var impact: float = sin(impact_progress * PI)
+	var ring := _build_ellipse(
+		mouth,
+		head_half_width * (1.12 + impact * 0.10),
+		(2.6 + impact * 1.1) * scale_value,
+		0.0,
+		TAU,
+		32
+	)
+	draw_polyline(
+		ring,
+		Color(1.0, 0.83, 0.58, 0.38 * impact),
+		maxf(0.8, 1.15 * scale_value),
+		true
+	)
+	for side in [-1.0, 1.0]:
+		var glint_position := mouth + Vector2(
+			side * head_half_width * (1.06 + impact * 0.12),
+			0.0
+		)
+		draw_circle(
+			glint_position,
+			1.1 * scale_value * impact,
+			Color(1.0, 0.94, 0.78, 0.72 * impact)
+		)
+
+
 func _draw_cork(
 	mouth: Vector2,
 	head_half_width: float,
 	stem_half_width: float,
 	scale_value: float
 ) -> void:
-	var insertion: float = smoothstep(0.0, 0.78, _progress)
-	var bounce_progress: float = clampf((_progress - 0.78) / 0.22, 0.0, 1.0)
+	var insertion: float = smoothstep(0.0, 0.74, _progress)
+	var bounce_progress: float = clampf((_progress - 0.72) / 0.28, 0.0, 1.0)
 	var bounce: float = sin(bounce_progress * PI)
-	var lift: float = lerpf(-13.5, 0.0, insertion) - bounce * 1.35
-	var rotation: float = lerpf(-0.115, 0.0, insertion)
+	# The cork drops past its resting point on impact, then rebounds once.
+	var lift: float = lerpf(-20.0, 0.0, insertion) + bounce * 3.2
+	var rotation: float = lerpf(-0.15, 0.0, insertion) + bounce * 0.028
 	if not _completed and _progress < 0.98:
-		rotation += (1.0 - _progress) * 0.045
+		rotation += (1.0 - _progress) * 0.055
 
-	var vertical_compression: float = 1.0 - bounce * 0.055
+	var vertical_compression: float = 1.0 - bounce * 0.12
+	var horizontal_expansion: float = 1.0 + bounce * 0.045
 	draw_set_transform(
 		mouth + Vector2(0.0, lift),
 		rotation,
-		Vector2(1.0, vertical_compression)
+		Vector2(horizontal_expansion, vertical_compression)
 	)
 
-	var head_top_y := -12.8
-	var head_bottom_y := -0.6
-	var head_top_depth: float = maxf(2.7, head_half_width * 0.205)
-	var head_bottom_half_width: float = head_half_width * 0.96
+	# Give the stopper a taller, more substantial body so it reads as a
+	# physical cork rather than a thin cap laid across the opening.
+	var head_top_y := -19.5
+	var head_bottom_y := -0.4
+	var head_top_depth: float = maxf(3.2, head_half_width * 0.22)
+	var head_bottom_half_width: float = head_half_width * 0.90
 	var stem_bottom_y := 8.5
 
 	# The narrow stem is seated inside the neck; the front glass lip is drawn
@@ -325,30 +364,30 @@ func _draw_cork(
 
 	# Fine, irregular grain marks keep the cork from reading as a flat icon.
 	_draw_cork_grain(
-		Vector2(-head_half_width * 0.53, -8.2),
-		Vector2(-head_half_width * 0.46, -3.4),
+		Vector2(-head_half_width * 0.53, -15.8),
+		Vector2(-head_half_width * 0.46, -6.2),
 		Color(0.50, 0.31, 0.18, 0.43),
 		maxf(0.65, 0.8 * scale_value)
 	)
 	_draw_cork_grain(
-		Vector2(-head_half_width * 0.15, -7.8),
-		Vector2(-head_half_width * 0.10, -2.8),
+		Vector2(-head_half_width * 0.15, -16.8),
+		Vector2(-head_half_width * 0.10, -7.6),
 		Color(0.97, 0.81, 0.59, 0.35),
 		maxf(0.6, 0.7 * scale_value)
 	)
 	_draw_cork_grain(
-		Vector2(head_half_width * 0.49, -8.7),
-		Vector2(head_half_width * 0.43, -4.1),
+		Vector2(head_half_width * 0.49, -14.8),
+		Vector2(head_half_width * 0.43, -5.8),
 		Color(0.47, 0.29, 0.17, 0.38),
 		maxf(0.65, 0.8 * scale_value)
 	)
 	draw_circle(
-		Vector2(-head_half_width * 0.23, -10.8),
+		Vector2(-head_half_width * 0.23, -17.0),
 		0.72 * scale_value,
 		Color(0.48, 0.30, 0.18, 0.42)
 	)
 	draw_circle(
-		Vector2(head_half_width * 0.32, -6.1),
+		Vector2(head_half_width * 0.32, -9.4),
 		0.58 * scale_value,
 		Color(0.98, 0.82, 0.60, 0.38)
 	)
@@ -408,11 +447,18 @@ func _draw() -> void:
 	var mouth: Vector2 = _bottle.call("get_mouth_local")
 	var mouth_profile: Vector2 = _bottle.call("_get_profile_at", 0.025)
 	var scale_value: float = clampf(vessel_rect.size.x / 160.0, 0.62, 1.15)
-	var opening_radius: float = vessel_rect.size.x * mouth_profile.y * 1.16 * 0.72
-	var head_half_width: float = maxf(7.5, opening_radius * 1.04)
-	var stem_half_width: float = maxf(5.5, opening_radius * 0.66)
+	# The visible glass mouth is slightly wider than the hand-authored
+	# chamber profile. Size the head to overlap its outer rim on both sides.
+	var opening_radius: float = vessel_rect.size.x * mouth_profile.y * 1.16 * 0.82
+	var head_half_width: float = maxf(8.5, opening_radius * 1.08)
+	# The inserted stem fits the dark inner opening, not the wider outer lip.
+	var stem_half_width: float = maxf(
+		5.5,
+		vessel_rect.size.x * mouth_profile.y * 0.56
+	)
 
 	if _progress > 0.001:
+		_draw_impact_flash(mouth, head_half_width, scale_value)
 		_draw_cork(mouth, head_half_width, stem_half_width, scale_value)
 
 	_draw_release_sparks(mouth, opening_radius, scale_value)
