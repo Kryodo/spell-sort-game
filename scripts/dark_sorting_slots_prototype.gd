@@ -453,6 +453,7 @@ class BottleCompletionEffects extends Control:
 		)
 		if vial_value.has_method("play_completion_awakening"):
 			vial_value.call("play_completion_awakening", essence_color)
+			return
 
 		_animations.append({
 			"vial_index": vial_index,

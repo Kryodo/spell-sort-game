@@ -8,6 +8,11 @@ const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 	"res://shaders/test_tube_precomputed_surface.gdshader"
 )
 const REFERENCE_AREA_CURVE_SAMPLES := 48
+const COMPLETION_AWAKEN_DURATION := 1.82
+
+var _completion_awaken_active: bool = false
+var _completion_awaken_elapsed: float = 0.0
+var _completion_awaken_color: Color = Color.WHITE
 
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
@@ -57,6 +62,7 @@ func _ready() -> void:
 
 	_liquid_mesh_material = ShaderMaterial.new()
 	_liquid_mesh_material.shader = PRECOMPUTED_SURFACE_SHADER
+	_liquid_mesh_material.set_shader_parameter("completion_state", Vector4.ZERO)
 	_liquid_mesh_layer.material = _liquid_mesh_material
 	add_child(_liquid_mesh_layer)
 
@@ -106,12 +112,14 @@ func setup(index: int, label: String, variant: int, palette: Dictionary, content
 	_clear_precomputed_geometry_cache()
 	super.setup(index, label, variant, palette, contents)
 	_reset_pour_surface_state()
+	_reset_completion_awakening()
 
 
 func set_contents(contents: Array) -> void:
 	_clear_precomputed_geometry_cache()
 	super.set_contents(contents)
 	_reset_pour_surface_state()
+	_reset_completion_awakening()
 
 
 func _reset_pour_surface_state() -> void:
@@ -647,6 +655,47 @@ func _get_gravity_boundary_offset(
 	return float(solved["offset"])
 
 
+func play_completion_awakening(essence_color: Color) -> void:
+	if _visual_contents.is_empty() or _liquid_level < float(CAPACITY) - 0.001:
+		return
+	_completion_awaken_active = true
+	_completion_awaken_elapsed = 0.0
+	_completion_awaken_color = essence_color
+	_write_completion_awakening_shader_state()
+
+
+func _advance_completion_awakening(delta: float) -> void:
+	if not _completion_awaken_active:
+		return
+	_completion_awaken_elapsed += delta
+	if _completion_awaken_elapsed >= COMPLETION_AWAKEN_DURATION:
+		_reset_completion_awakening()
+		return
+	_write_completion_awakening_shader_state()
+
+
+func _reset_completion_awakening() -> void:
+	_completion_awaken_active = false
+	_completion_awaken_elapsed = 0.0
+	if is_instance_valid(_liquid_mesh_material):
+		_liquid_mesh_material.set_shader_parameter("completion_state", Vector4.ZERO)
+
+
+func _write_completion_awakening_shader_state() -> void:
+	if not is_instance_valid(_liquid_mesh_material):
+		return
+	var rect: Rect2 = _get_vessel_rect()
+	_liquid_mesh_material.set_shader_parameter("completion_color", _completion_awaken_color)
+	_liquid_mesh_material.set_shader_parameter(
+		"completion_rect",
+		Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y)
+	)
+	_liquid_mesh_material.set_shader_parameter(
+		"completion_state",
+		Vector4(1.0, _completion_awaken_elapsed, COMPLETION_AWAKEN_DURATION, 1.0)
+	)
+
+
 func _should_redraw_liquid_each_frame() -> bool:
 	# The meniscus is animated by the precomputed surface shader. Static
 	# glass and parent-control drawing need no idle refresh.
@@ -655,6 +704,7 @@ func _should_redraw_liquid_each_frame() -> bool:
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	_advance_completion_awakening(delta)
 
 	if _pour_surface_active:
 		_pour_surface_elapsed += delta
