@@ -5,6 +5,11 @@ const EXTRACT_DURATION := 0.28
 const GLINT_DURATION := 0.28
 const RELEASE_SPARK_DURATION := 0.26
 
+# Mouth measurements taken from SpellSort_LabBottle_Glass.svg (160x365).
+const MOUTH_OUTER_HALF_WIDTH_RATIO := 28.0 / 160.0
+const MOUTH_OPENING_HALF_WIDTH_RATIO := 21.4 / 160.0
+const MOUTH_OPENING_HALF_HEIGHT_RATIO := 6.2 / 365.0
+
 var _bottle: Control
 var _completed: bool = false
 var _essence_color: Color = Color(0.45, 0.78, 0.75, 1.0)
@@ -253,7 +258,9 @@ func _draw_impact_flash(
 func _draw_cork(
 	mouth: Vector2,
 	head_half_width: float,
+	head_bottom_half_width: float,
 	stem_half_width: float,
+	mouth_depth: float,
 	scale_value: float
 ) -> void:
 	var insertion: float = smoothstep(0.0, 0.74, _progress)
@@ -273,13 +280,14 @@ func _draw_cork(
 		Vector2(horizontal_expansion, vertical_compression)
 	)
 
-	# Give the stopper a taller, more substantial body so it reads as a
-	# physical cork rather than a thin cap laid across the opening.
+	# The top and base follow the vial's flattened mouth perspective. The
+	# wider shoulder rests over the outer lip while the tapered base enters
+	# the actual opening.
 	var head_top_y := -19.5
-	var head_bottom_y := -0.4
-	var head_top_depth: float = maxf(3.2, head_half_width * 0.22)
-	var head_bottom_half_width: float = head_half_width * 0.90
-	var stem_bottom_y := 8.5
+	var head_bottom_y := 0.0
+	var head_top_depth: float = maxf(3.2, mouth_depth)
+	var head_bottom_depth: float = maxf(2.8, mouth_depth * 0.86)
+	var stem_bottom_y := 9.5
 
 	# The narrow stem is seated inside the neck; the front glass lip is drawn
 	# over this layer and naturally overlaps its lower edge.
@@ -320,9 +328,15 @@ func _draw_cork(
 			)
 		)
 	head.append(Vector2(head_bottom_half_width, head_bottom_y))
-	head.append(Vector2(stem_half_width * 0.88, head_bottom_y + 1.6))
-	head.append(Vector2(-stem_half_width * 0.88, head_bottom_y + 1.6))
-	head.append(Vector2(-head_bottom_half_width, head_bottom_y))
+	# The stopper's underside is an ellipse, not a flat horizontal cut.
+	# This follows the mouth's foreshortened opening and seats into the neck.
+	for index in range(1, 17):
+		var amount: float = float(index) / 16.0
+		var angle: float = PI * amount
+		head.append(Vector2(
+			cos(angle) * head_bottom_half_width,
+			head_bottom_y + sin(angle) * head_bottom_depth
+		))
 	draw_colored_polygon(head, Color("#bd8954"))
 
 	# Soft side shading gives the stopper a rounded wooden/cork body.
@@ -434,6 +448,34 @@ func _draw_cork(
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+func _draw_front_mouth_lip(vessel_rect: Rect2) -> void:
+	# Re-draw only the near/front glass arc after the cork. This preserves
+	# the physical depth order: the stopper sits inside the mouth, behind
+	# the front glass lip, rather than floating over the entire rim.
+	var art := _bottle.get("vial_art") as Texture2D
+	if art == null:
+		return
+
+	var texture_size: Vector2 = art.get_size()
+	var source_rect := Rect2(
+		texture_size.x * 0.33,
+		texture_size.y * 0.075,
+		texture_size.x * 0.34,
+		texture_size.y * 0.029
+	)
+	var destination_rect := Rect2(
+		vessel_rect.position + Vector2(
+			vessel_rect.size.x * source_rect.position.x / texture_size.x,
+			vessel_rect.size.y * source_rect.position.y / texture_size.y
+		),
+		Vector2(
+			vessel_rect.size.x * source_rect.size.x / texture_size.x,
+			vessel_rect.size.y * source_rect.size.y / texture_size.y
+		)
+	)
+	draw_texture_rect_region(art, destination_rect, source_rect, Color.WHITE)
+
+
 func _draw() -> void:
 	if not is_instance_valid(_bottle):
 		return
@@ -445,20 +487,27 @@ func _draw() -> void:
 		return
 
 	var mouth: Vector2 = _bottle.call("get_mouth_local")
-	var mouth_profile: Vector2 = _bottle.call("_get_profile_at", 0.025)
 	var scale_value: float = clampf(vessel_rect.size.x / 160.0, 0.62, 1.15)
-	# The visible glass mouth is slightly wider than the hand-authored
-	# chamber profile. Size the head to overlap its outer rim on both sides.
-	var opening_radius: float = vessel_rect.size.x * mouth_profile.y * 1.16 * 0.82
-	var head_half_width: float = maxf(8.5, opening_radius * 1.08)
-	# The inserted stem fits the dark inner opening, not the wider outer lip.
-	var stem_half_width: float = maxf(
-		5.5,
-		vessel_rect.size.x * mouth_profile.y * 0.56
-	)
+	# Use the actual SVG mouth geometry instead of the bottle chamber's
+	# broader shoulder profile. The outer shoulder covers the glass ring;
+	# the narrower base and stem fit inside the dark aperture.
+	var outer_half_width: float = vessel_rect.size.x * MOUTH_OUTER_HALF_WIDTH_RATIO
+	var opening_half_width: float = vessel_rect.size.x * MOUTH_OPENING_HALF_WIDTH_RATIO
+	var mouth_depth: float = vessel_rect.size.y * MOUTH_OPENING_HALF_HEIGHT_RATIO
+	var head_half_width: float = maxf(8.5, outer_half_width * 1.015)
+	var head_bottom_half_width: float = maxf(6.5, opening_half_width * 0.96)
+	var stem_half_width: float = maxf(5.5, opening_half_width * 0.72)
 
 	if _progress > 0.001:
 		_draw_impact_flash(mouth, head_half_width, scale_value)
-		_draw_cork(mouth, head_half_width, stem_half_width, scale_value)
+		_draw_cork(
+			mouth,
+			head_half_width,
+			head_bottom_half_width,
+			stem_half_width,
+			mouth_depth,
+			scale_value
+		)
+		_draw_front_mouth_lip(vessel_rect)
 
-	_draw_release_sparks(mouth, opening_radius, scale_value)
+	_draw_release_sparks(mouth, outer_half_width, scale_value)
