@@ -80,7 +80,10 @@ class CompletionDustLayer extends Control:
 		var bright_essence: Color = essence_color.lerp(Color(1.0, 0.98, 0.88, 1.0), 0.62)
 		var centre_x: float = rect.get_center().x
 		var base_point := Vector2(centre_x, rect.position.y + rect.size.y * 0.91)
-		var neck_point := Vector2(centre_x, rect.position.y + rect.size.y * 0.105)
+		# Anchor the finish to the actual mouth opening, then lift its centre
+		# above the rim so the essence visibly escapes the glass.
+		var mouth_point: Vector2 = _bottle.call("get_mouth_local")
+		var neck_point: Vector2 = mouth_point + Vector2(0.0, -8.0 * scale_value)
 
 		# A quick ignition makes the magic feel as though it starts inside the vial.
 		if _front_pass and elapsed < 0.38:
