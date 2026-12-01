@@ -4360,5 +4360,3 @@ func _build_cached_liquid_band_base(
 		})
 
 	return output_bands
-
-
