@@ -5,6 +5,7 @@ const SlotMarkerSurfaceScript = preload("res://scripts/precomputed_slot_marker_s
 const SoftIconButtonScript = preload("res://scripts/precomputed_soft_icon_button.gd")
 const AmbientAtmosphereScript = preload("res://scripts/precomputed_ambient_atmosphere.gd")
 const BottleCompletionEffectsScript = preload("res://scripts/precomputed_bottle_completion_effects.gd")
+const ProceduralSoundControllerScript = preload("res://scripts/precomputed_procedural_sound_controller.gd")
 const ATELIER_SCENE := "res://scenes/atelier_hub.tscn"
 
 const CAPACITY := 4
@@ -391,6 +392,8 @@ var _splash_ring: Line2D
 
 var _bottle_completion_effects: Control
 
+var _sound_controller: Node
+
 
 const LIQUID_TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
 
@@ -557,6 +560,11 @@ func _build_interface() -> void:
 	_bottle_completion_effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_bottle_completion_effects.z_index = 13
 	add_child(_bottle_completion_effects)
+
+	_sound_controller = ProceduralSoundControllerScript.new() as Node
+	_sound_controller.name = "ProceduralSoundController"
+	add_child(_sound_controller)
+
 	# The board only needs frame processing during an active drag or pour stream.
 	set_process(false)
 
@@ -783,6 +791,8 @@ func _begin_drag(pointer: Vector2) -> void:
 		# Begin upright; horizontal movement will build the tilt gradually.
 		vial.call("set_pose", Vector2(18.0, 0.0))
 		vial.call("set_draw_scale", 1.035)
+		if is_instance_valid(_sound_controller):
+			_sound_controller.call("play_pickup")
 
 		_set_status("Vial lifted. Guide its open mouth to a receiving vessel.")
 		return
@@ -978,12 +988,16 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_pour_source_mouth_anchor = source.position + settled_mouth_local
 
 	source.call("trigger_slosh", 0.24)
+	if is_instance_valid(_sound_controller):
+		_sound_controller.call("play_pour_start")
 	_set_status("Pouring %s essence..." % essence.capitalize())
 
 	# Hide the receiver's far-base refraction while moving liquid is visible.
 	target.call("set_pour_refraction_visible", false)
 	_pour_stream_active = true
 	set_process(true)
+	if is_instance_valid(_sound_controller):
+		_sound_controller.call("start_pour")
 	if target.has_method("set_pour_surface_active"):
 		target.call("set_pour_surface_active", true, 0.82)
 	# Fix the vertex colours for this pour; subsequent frames only move vertices.
@@ -1003,6 +1017,12 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	pour_tween.tween_method(Callable(self, "_set_pour_progress"), 0.0, 1.0, 0.95).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	await pour_tween.finished
 
+	if is_instance_valid(_sound_controller):
+		_sound_controller.call("stop_pour")
+		_sound_controller.call(
+			"play_pour_finish",
+			clampf(0.55 + float(_pour_amount - 1) * 0.12, 0.55, 0.88)
+		)
 	_pour_stream_active = false
 	if target.has_method("set_pour_surface_active"):
 		target.call("set_pour_surface_active", false)
@@ -1512,6 +1532,7 @@ func _add_minimal_vial(
 	vial.z_index = 2
 	vial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var vial_contents: Array = bottle_contents[index]
+	vial.call("set_sound_controller", _sound_controller)
 	vial.call(
 		"setup",
 		index,
