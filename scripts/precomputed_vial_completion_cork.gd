@@ -4,7 +4,6 @@ const INSERT_DURATION := 0.56
 const EXTRACT_DURATION := 0.28
 const GLINT_DURATION := 0.28
 const RELEASE_SPARK_DURATION := 0.26
-const BOTTLE_CAPACITY := 4.0
 
 var _bottle: Control
 var _completed: bool = false
@@ -38,7 +37,6 @@ func set_completion_state(
 	animate: bool = true
 ) -> void:
 	_essence_color = essence_color
-	_preview_full = true
 	if not animate:
 		_completed = completed
 		_progress = 1.0 if completed else 0.0
@@ -77,7 +75,9 @@ func set_preview_full(is_full: bool) -> void:
 		if _progress > 0.001:
 			_start_release_sparks()
 			_animate_to(0.0, EXTRACT_DURATION, false)
-	elif _completed and _progress < 0.999 and not _animating:
+	elif _completed and _progress < 0.999 and (
+		not _animating or _target_progress < 0.999
+	):
 		_release_spark_active = false
 		_animate_to(1.0, INSERT_DURATION, true)
 
