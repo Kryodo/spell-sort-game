@@ -481,6 +481,13 @@ func _invalidate_liquid_geometry() -> void:
 	super._invalidate_liquid_geometry()
 
 
+func _on_vial_resized() -> void:
+	super._on_vial_resized()
+	# The mesh transform used to be refreshed by _process every frame.
+	# Update it directly now that settled vials can sleep.
+	_update_liquid_mesh_transform()
+
+
 func _clear_precomputed_geometry_cache() -> void:
 	_geometry_cache_tilt_bucket = 2147483647
 	_geometry_cache_rect = Rect2()
