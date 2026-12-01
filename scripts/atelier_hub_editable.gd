@@ -1,6 +1,22 @@
 extends "res://scripts/atelier_hub.gd"
 
 
+
+func _process(delta: float) -> void:
+	# Candle placement is authored in the scene. Only animate its appearance
+	# here, so editor-adjusted positions remain intact at runtime.
+	_ambience_time += delta
+	if not is_instance_valid(_candle_flame) or not is_instance_valid(_candle_glow):
+		return
+
+	_candle_flame.rotation = sin(_ambience_time * 4.7) * 0.026
+	_candle_flame.scale = Vector2(
+		1.0 + sin(_ambience_time * 7.3) * 0.018,
+		1.0 + sin(_ambience_time * 5.9) * 0.035
+	)
+	_candle_glow.modulate.a = 0.76 + sin(_ambience_time * 1.9) * 0.045 + sin(_ambience_time * 3.2) * 0.018
+
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_load_progress()
@@ -63,6 +79,5 @@ func _ready() -> void:
 	))
 	_workbench_button.pressed.connect(_open_workbench)
 
-	_update_candle_layout()
 	_update_room_state()
 	set_process(true)
