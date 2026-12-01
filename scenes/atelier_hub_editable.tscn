@@ -45,8 +45,10 @@ grow_vertical = 2
 mouse_filter = 2
 
 [node name="CandleGlow" type="TextureRect" parent="RoomAtmosphere"]
-offset_right = 256.0
-offset_bottom = 256.0
+offset_left = 388.0
+offset_top = 598.0
+offset_right = 644.0
+offset_bottom = 854.0
 texture = ExtResource("4_glow")
 expand_mode = 1
 stretch_mode = 1
@@ -54,8 +56,10 @@ modulate = Color(1, 1, 1, 0.76)
 mouse_filter = 2
 
 [node name="CandleFlame" type="TextureRect" parent="RoomAtmosphere"]
-offset_right = 28.0
-offset_bottom = 44.0
+offset_left = 501.61
+offset_top = 684.93
+offset_right = 529.61
+offset_bottom = 728.93
 texture = ExtResource("3_flame")
 expand_mode = 1
 stretch_mode = 1
