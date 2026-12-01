@@ -60,6 +60,7 @@ func set_completion_state(
 ) -> void:
 	_essence_color = essence_color
 	if not animate:
+		_stop_completion_sound()
 		_completed = completed
 		_progress = 1.0 if completed else 0.0
 		_start_progress = _progress
@@ -105,6 +106,7 @@ func set_preview_full(is_full: bool) -> void:
 
 
 func prepare_for_awakening() -> void:
+	_stop_completion_sound()
 	_progress = 0.0
 	_start_progress = 0.0
 	_target_progress = 0.0
@@ -134,6 +136,11 @@ func _play_completion_sound() -> void:
 	if _audio_player.playing:
 		_audio_player.stop()
 	_audio_player.play()
+
+
+func _stop_completion_sound() -> void:
+	if is_instance_valid(_audio_player) and _audio_player.playing:
+		_audio_player.stop()
 
 
 func _build_completion_sound_stream() -> AudioStreamWAV:
@@ -253,6 +260,8 @@ func _animate_to(target: float, duration: float, play_glint: bool) -> void:
 		set_process(true)
 	if should_play_insert_sound:
 		_play_completion_sound()
+	elif target < _progress:
+		_stop_completion_sound()
 	queue_redraw()
 
 
