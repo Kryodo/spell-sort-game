@@ -305,7 +305,7 @@ class CompletionDustLayer extends Control:
 				var swirl_ease: float = smoothstep(0.0, 1.0, swirl_progress)
 				var swirl_fade: float = (
 					smoothstep(0.0, 0.08, swirl_progress)
-					* (1.0 - smoothstep(0.78, 1.0, swirl_progress))
+					* (1.0 - smoothstep(0.62, 1.0, swirl_progress))
 					* finale_fade
 				)
 				var gathered_glow: float = pow(maxf(0.0, sin(PI * swirl_progress)), 1.35)
@@ -337,15 +337,24 @@ class CompletionDustLayer extends Control:
 						+ swirl_variation * 5.8
 						+ sin(swirl_progress * TAU + swirl_phase) * 1.15
 					) * scale_value
-					var release: float = smoothstep(0.48, 1.0, swirl_progress)
-					var upward_drift: float = (7.0 + swirl_seed * 10.0) * swirl_ease * scale_value
-					var sideways_drift: float = (
-						signf(cos(swirl_phase)) * (2.0 + swirl_variation * 4.5)
-						* release * scale_value
+					# Keep the tight orbit at first, then let each mote peel
+					# away on its own radial path in every direction.
+					var dispersion: float = smoothstep(0.40, 0.94, swirl_progress)
+					var dispersion_direction := Vector2(
+						cos(swirl_phase),
+						sin(swirl_phase)
+					).normalized()
+					var dispersion_distance: float = (
+						10.0 + swirl_variation * 11.0
+					) * dispersion * scale_value
+					var orbit_offset := Vector2(
+						cos(swirl_angle) * orbit_radius,
+						sin(swirl_angle) * orbit_radius * 0.34
 					)
-					var swirl_position := Vector2(
-						neck_point.x + cos(swirl_angle) * orbit_radius + sideways_drift,
-						neck_point.y + sin(swirl_angle) * orbit_radius * 0.34 - upward_drift
+					var swirl_position: Vector2 = (
+						neck_point
+						+ orbit_offset
+						+ dispersion_direction * dispersion_distance
 					)
 					var swirl_alpha: float = swirl_fade * (0.64 + swirl_variation * 0.36)
 					var swirl_color: Color = gold if swirl_index % 6 == 0 else bright_essence.lerp(champagne, swirl_variation * 0.30)
@@ -361,13 +370,16 @@ class CompletionDustLayer extends Control:
 						scale_value
 					)
 
-					var tangent := Vector2(
+					var orbit_tangent := Vector2(
 						-sin(swirl_angle) * swirl_direction,
 						cos(swirl_angle) * 0.34 - 0.38
 					).normalized()
+					var motion_direction: Vector2 = (
+						orbit_tangent.lerp(dispersion_direction, dispersion * 0.82)
+					).normalized()
 					var swirl_tail: float = (3.2 + swirl_variation * 3.4) * scale_value
 					draw_line(
-						swirl_position - tangent * swirl_tail,
+						swirl_position - motion_direction * swirl_tail,
 						swirl_position,
 						Color(
 							swirl_color.r,
