@@ -425,6 +425,8 @@ func set_preview(contents: Array, level: float) -> void:
 	_visual_contents = contents.duplicate()
 	_liquid_level = clampf(level, 0.0, float(CAPACITY))
 	queue_redraw()
+	if is_instance_valid(_completion_seal_layer):
+		_completion_seal_layer.queue_redraw()
 
 
 	_invalidate_liquid_geometry()
