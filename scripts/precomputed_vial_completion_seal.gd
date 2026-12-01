@@ -203,6 +203,8 @@ func _draw_release_shimmer(
 func _draw() -> void:
 	if not is_instance_valid(_bottle):
 		return
+	if float(_bottle.get("_liquid_level")) < float(_bottle.get("CAPACITY")) - 0.001:
+		return
 	if _progress <= 0.001 and not _release_shimmer_active:
 		return
 
