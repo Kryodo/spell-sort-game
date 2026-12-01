@@ -262,7 +262,7 @@ func _draw_cork(
 		]),
 		Color(0.35, 0.20, 0.12, 0.30)
 	)
-	_cork_grain(
+	_draw_cork_grain(
 		Vector2(-stem_half_width * 0.42, 0.5),
 		Vector2(-stem_half_width * 0.34, 6.7),
 		Color(0.93, 0.75, 0.51, 0.30),
@@ -324,19 +324,19 @@ func _draw_cork(
 	)
 
 	# Fine, irregular grain marks keep the cork from reading as a flat icon.
-	_cork_grain(
+	_draw_cork_grain(
 		Vector2(-head_half_width * 0.53, -8.2),
 		Vector2(-head_half_width * 0.46, -3.4),
 		Color(0.50, 0.31, 0.18, 0.43),
 		maxf(0.65, 0.8 * scale_value)
 	)
-	_cork_grain(
+	_draw_cork_grain(
 		Vector2(-head_half_width * 0.15, -7.8),
 		Vector2(-head_half_width * 0.10, -2.8),
 		Color(0.97, 0.81, 0.59, 0.35),
 		maxf(0.6, 0.7 * scale_value)
 	)
-	_cork_grain(
+	_draw_cork_grain(
 		Vector2(head_half_width * 0.49, -8.7),
 		Vector2(head_half_width * 0.43, -4.1),
 		Color(0.47, 0.29, 0.17, 0.38),
