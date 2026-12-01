@@ -288,7 +288,7 @@ var _active_surface_solver_samples: Array[Dictionary] = []
 
 var _active_surface_solver_context: Dictionary = {}
 
-func _ready() -> void::
+func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
 	set_process(true)
@@ -358,7 +358,7 @@ func _ready() -> void::
 
 
 
-func setup(index: int, label: String, variant: int, palette: Dictionary, contents: Array) -> void::
+func setup(index: int, label: String, variant: int, palette: Dictionary, contents: Array) -> void:
 	_clear_precomputed_geometry_cache()
 	_liquid_level_is_draining = false
 	vial_index = index
@@ -389,7 +389,7 @@ func get_contents() -> Array:
 
 
 
-func set_contents(contents: Array) -> void::
+func set_contents(contents: Array) -> void:
 	_clear_precomputed_geometry_cache()
 	_liquid_level_is_draining = false
 	_contents = contents.duplicate()
@@ -405,7 +405,7 @@ func set_contents(contents: Array) -> void::
 	_reset_completion_awakening()
 	_wake_render_processing()
 
-func set_preview(contents: Array, level: float) -> void::
+func set_preview(contents: Array, level: float) -> void:
 	var next_level: float = clampf(level, 0.0, float(CAPACITY))
 	if absf(next_level - _liquid_level) > 0.0001:
 		_liquid_level_is_draining = next_level < _liquid_level
@@ -441,7 +441,7 @@ func set_pour_refraction_visible(visible: bool) -> void:
 
 
 
-func set_feedback(selected: bool, targeted: bool, dragging: bool) -> void::
+func set_feedback(selected: bool, targeted: bool, dragging: bool) -> void:
 	_wake_render_processing()
 	_selected = selected
 	_targeted = targeted
@@ -453,7 +453,7 @@ func set_feedback(selected: bool, targeted: bool, dragging: bool) -> void::
 
 
 
-func set_drag_motion(active: bool) -> void::
+func set_drag_motion(active: bool) -> void:
 	_wake_render_processing()
 	if not _dragging:
 		_drag_motion = false
@@ -464,7 +464,7 @@ func set_drag_motion(active: bool) -> void::
 		_drag_motion_release_timer = 0.14
 
 
-func set_pose(pose: Vector2) -> void::
+func set_pose(pose: Vector2) -> void:
 	_wake_render_processing()
     _pose_target = Vector2(
         clampf(pose.x, 0.0, 32.0),
@@ -478,7 +478,7 @@ func get_pose() -> Vector2:
 
 
 
-func set_draw_scale(value: float) -> void::
+func set_draw_scale(value: float) -> void:
 	_wake_render_processing()
     _scale_target = clampf(value, 0.88, 1.08)
 
@@ -490,7 +490,7 @@ func get_draw_scale() -> float:
 
 
 
-func reset_motion() -> void::
+func reset_motion() -> void:
 	_wake_render_processing()
 	_lift = 0.0
 	_tilt = 0.0
@@ -509,7 +509,7 @@ func reset_motion() -> void::
 
 
 
-func trigger_slosh(strength: float = 0.12) -> void::
+func trigger_slosh(strength: float = 0.12) -> void:
 	_wake_render_processing()
 	_slosh_velocity += strength
 	queue_redraw()
@@ -593,7 +593,7 @@ func is_pointer_over_mouth(pointer_local: Vector2) -> bool:
 
 
 
-func _process(delta: float) -> void::
+func _process(delta: float) -> void:
     var previous_tilt: float = _tilt
 
     # Critically damped pose response gives the vessel a little mass.
@@ -1273,7 +1273,7 @@ func _update_artwork_transform() -> void:
 
 
 
-func _on_vial_resized() -> void::
+func _on_vial_resized() -> void:
 	_update_artwork_transform()
 	_invalidate_liquid_geometry()
 	if is_instance_valid(_artwork_layer):
@@ -1284,14 +1284,14 @@ func _on_vial_resized() -> void::
 
 	_update_liquid_mesh_transform()
 
-func _invalidate_liquid_geometry() -> void::
+func _invalidate_liquid_geometry() -> void:
 	_precomputed_mesh_dirty = true
 	_liquid_geometry_dirty = true
 	queue_redraw()
 
 
 
-func set_front_mouth_lip_active(active: bool) -> void::
+func set_front_mouth_lip_active(active: bool) -> void:
 	if active:
 		_wake_render_processing()
 	if not is_instance_valid(_front_mouth_lip_overlay):
@@ -1315,7 +1315,7 @@ func set_pouring_visual_weight(weight: float) -> void:
 
 
 
-func set_vial_art(texture: Texture2D) -> void::
+func set_vial_art(texture: Texture2D) -> void:
 	_clear_precomputed_geometry_cache()
 	_reset_pour_surface_state()
 	if texture == null:
