@@ -6,7 +6,7 @@ const FrontMouthLipOverlayScript = preload("res://scripts/precomputed_vial_front
 const VialArtworkLayerScript = preload("res://scripts/precomputed_vial_artwork_layer.gd")
 const BaseRefractionLayerScript = preload("res://scripts/precomputed_vial_base_refraction.gd")
 const CompletionDustLayerScript = preload("res://scripts/precomputed_vial_completion_dust.gd")
-const CompletionSealLayerScript = preload("res://scripts/precomputed_vial_completion_seal.gd")
+const CompletionCorkLayerScript = preload("res://scripts/precomputed_vial_completion_cork.gd")
 
 const CAPACITY := 4
 
@@ -235,7 +235,7 @@ var _completion_dust_back: Control
 
 var _completion_dust_front: Control
 
-var _completion_seal_layer: Control
+var _completion_cork_layer: Control
 
 var _liquid_mesh_layer: MeshInstance2D
 
@@ -337,11 +337,11 @@ func _ready() -> void:
 	_completion_dust_front.call("configure", self, true)
 	_artwork_transform.add_child(_completion_dust_front)
 
-	_completion_seal_layer = CompletionSealLayerScript.new() as Control
-	_completion_seal_layer.name = "AlchemicalCompletionSeal"
-	_completion_seal_layer.call("configure", self)
-	_artwork_transform.add_child(_completion_seal_layer)
-	_sync_completion_seal_state(false)
+	_completion_cork_layer = CompletionCorkLayerScript.new() as Control
+	_completion_cork_layer.name = "AlchemicalCorkStopper"
+	_completion_cork_layer.call("configure", self)
+	_artwork_transform.add_child(_completion_cork_layer)
+	_sync_completion_cork_state(false)
 
 	_liquid_mesh_layer = MeshInstance2D.new()
 	_liquid_mesh_layer.name = "PrecomputedLiquidMesh"
@@ -391,7 +391,7 @@ func setup(index: int, label: String, variant: int, palette: Dictionary, content
 	_clear_precomputed_geometry_cache()
 	_reset_pour_surface_state()
 	_reset_completion_awakening()
-	_sync_completion_seal_state(false)
+	_sync_completion_cork_state(false)
 	_wake_render_processing()
 
 
@@ -415,7 +415,7 @@ func set_contents(contents: Array) -> void:
 		_base_refraction_layer.queue_redraw()
 	_reset_pour_surface_state()
 	_reset_completion_awakening()
-	_sync_completion_seal_state(true)
+	_sync_completion_cork_state(true)
 	_wake_render_processing()
 
 func set_preview(contents: Array, level: float) -> void:
@@ -424,9 +424,12 @@ func set_preview(contents: Array, level: float) -> void:
 		_liquid_level_is_draining = next_level < _liquid_level
 	_visual_contents = contents.duplicate()
 	_liquid_level = clampf(level, 0.0, float(CAPACITY))
+	if is_instance_valid(_completion_cork_layer):
+		_completion_cork_layer.call(
+			"set_preview_full",
+			_liquid_level >= float(CAPACITY) - 0.001
+		)
 	queue_redraw()
-	if is_instance_valid(_completion_seal_layer):
-		_completion_seal_layer.queue_redraw()
 
 
 	_invalidate_liquid_geometry()
@@ -3337,8 +3340,8 @@ func _get_fully_sorted_essence(contents: Array) -> String:
 
 
 
-func _sync_completion_seal_state(animate: bool = true) -> void:
-	if not is_instance_valid(_completion_seal_layer):
+func _sync_completion_cork_state(animate: bool = true) -> void:
+	if not is_instance_valid(_completion_cork_layer):
 		return
 	var essence: String = _get_fully_sorted_essence(_contents)
 	var completed: bool = not essence.is_empty()
@@ -3346,7 +3349,7 @@ func _sync_completion_seal_state(animate: bool = true) -> void:
 		essence,
 		Color(0.45, 0.78, 0.75, 1.0)
 	)
-	_completion_seal_layer.call(
+	_completion_cork_layer.call(
 		"set_completion_state",
 		completed,
 		essence_color,
@@ -3358,8 +3361,8 @@ func _sync_completion_seal_state(animate: bool = true) -> void:
 func play_completion_awakening(essence_color: Color) -> void:
 	if _get_fully_sorted_essence(_contents).is_empty() or _liquid_level < float(CAPACITY) - 0.001:
 		return
-	if is_instance_valid(_completion_seal_layer):
-		_completion_seal_layer.call("prepare_for_awakening")
+	if is_instance_valid(_completion_cork_layer):
+		_completion_cork_layer.call("prepare_for_awakening")
 	_completion_awaken_active = true
 	_completion_awaken_elapsed = 0.0
 	_completion_awaken_color = essence_color
@@ -3374,12 +3377,12 @@ func _advance_completion_awakening(delta: float) -> void:
 	_completion_awaken_elapsed += delta
 	if _completion_awaken_elapsed >= COMPLETION_AWAKEN_DURATION:
 		var completed_essence: String = _get_fully_sorted_essence(_contents)
-		if not completed_essence.is_empty() and is_instance_valid(_completion_seal_layer):
+		if not completed_essence.is_empty() and is_instance_valid(_completion_cork_layer):
 			var seal_color: Color = _palette.get(
 				completed_essence,
 				Color(0.45, 0.78, 0.75, 1.0)
 			)
-			_completion_seal_layer.call("reveal_after_awakening", seal_color)
+			_completion_cork_layer.call("reveal_after_awakening", seal_color)
 		_reset_completion_awakening()
 		return
 	_queue_completion_dust_redraw()
