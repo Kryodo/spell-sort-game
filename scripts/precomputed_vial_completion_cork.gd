@@ -13,6 +13,8 @@ const MOUTH_OPENING_HALF_HEIGHT_RATIO := 6.2 / 365.0
 const CORK_SOUND_SAMPLE_RATE := 24000
 const CORK_SOUND_DURATION := 0.72
 
+static var _shared_completion_sound: AudioStreamWAV
+
 var _audio_player: AudioStreamPlayer
 var _bottle: Control
 var _completed: bool = false
@@ -43,7 +45,9 @@ func configure(bottle: Control) -> void:
 	_audio_player = AudioStreamPlayer.new()
 	_audio_player.name = "CompletionCorkAudio"
 	_audio_player.volume_db = -7.0
-	_audio_player.stream = _build_completion_sound_stream()
+	if _shared_completion_sound == null:
+		_shared_completion_sound = _build_completion_sound_stream()
+	_audio_player.stream = _shared_completion_sound
 	add_child(_audio_player)
 
 	set_process(false)
