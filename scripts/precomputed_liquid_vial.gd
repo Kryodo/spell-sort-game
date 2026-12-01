@@ -1,5 +1,7 @@
 extends Control
 
+static var _bubble_sprite_cache: Dictionary = {}
+
 const FrontMouthLipOverlayScript = preload("res://scripts/precomputed_vial_front_mouth_lip.gd")
 const VialArtworkLayerScript = preload("res://scripts/precomputed_vial_artwork_layer.gd")
 const BaseRefractionLayerScript = preload("res://scripts/precomputed_vial_base_refraction.gd")
