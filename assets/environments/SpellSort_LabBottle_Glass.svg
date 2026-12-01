@@ -32,14 +32,14 @@
       <stop offset="1" stop-color="#a1e5ff" stop-opacity=".40"/>
     </linearGradient>
     <linearGradient id="rightPlaneReflection" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#dce8f2" stop-opacity=".34"/>
-      <stop offset=".48" stop-color="#becfdf" stop-opacity=".23"/>
-      <stop offset="1" stop-color="#79a8d0" stop-opacity=".07"/>
+      <stop offset="0" stop-color="#dce8f2" stop-opacity=".22"/>
+      <stop offset=".48" stop-color="#becfdf" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#79a8d0" stop-opacity=".035"/>
     </linearGradient>
     <linearGradient id="rightLineReflection" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#a8c6df" stop-opacity=".04"/>
-      <stop offset=".48" stop-color="#d6e5f0" stop-opacity=".25"/>
-      <stop offset="1" stop-color="#8fc2e6" stop-opacity=".13"/>
+      <stop offset="0" stop-color="#a8c6df" stop-opacity=".025"/>
+      <stop offset=".48" stop-color="#d6e5f0" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#8fc2e6" stop-opacity=".07"/>
     </linearGradient>
     <linearGradient id="shoulderReflection" x1="0" y1="0" x2="1" y2=".5">
       <stop offset="0" stop-color="#a3eaff" stop-opacity=".68"/>
@@ -138,26 +138,19 @@
       C123 330 130 320 132 304
       C136 273 135 150 132 118 Z"
       fill="url(#rightReflection)"/>
-    <!-- The floating upper pane catches the shoulder's rounded volume. -->
-    <path d="M103 120
-      C111 123 120 129 127 136
-      C129 138 130 141 129 145
-      L126 156
-      C125 159 123 160 120 158
-      L106 150
-      C103 148 102 145 102 141 Z"
+    <!-- Inset reflected pane: angled with the shoulder, but separated from the glass edge. -->
+    <path d="M96 130
+      C101 126 108 122 112 122
+      L120 128
+      L113 147
+      Q112 150 109 148
+      L98 143
+      Q95 141 96 138 Z"
       fill="url(#rightPlaneReflection)"/>
-    <path d="M105 123 C113 127 121 132 126 138"
-      fill="none" stroke="#e4eef6" stroke-opacity=".22"
-      stroke-width="1.35" stroke-linecap="round"/>
 
-    <!-- A straighter lower reflection continues the same vertical alignment.
-         Clear gaps above and below keep it reading as a reflected light plane. -->
-    <path d="M120 168
-      C123 198 123 239 120 279
-      C120 282 117 283 116 280
-      C118 240 118 198 116 169 Z"
-      fill="url(#rightLineReflection)" opacity=".92"/>
+    <!-- Small, straight lower patch aligned beneath the angled reflection. -->
+    <path d="M107 155 L117 159 L117 174 L107 170 Z"
+      fill="url(#rightLineReflection)"/>
 
     <!-- Curved shoulder catchlight gives the neck-to-body transition volume. -->
     <path d="M30 114
