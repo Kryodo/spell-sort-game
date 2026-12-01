@@ -8,13 +8,15 @@ const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 	"res://shaders/test_tube_precomputed_surface.gdshader"
 )
 const REFERENCE_AREA_CURVE_SAMPLES := 48
-const COMPLETION_AWAKEN_DURATION := 2.10
+const COMPLETION_AWAKEN_DURATION := 2.42
 
 class CompletionDustLayer extends Control:
-	const MOTE_COUNT := 30
-	const GOLDEN_ANGLE := 2.39996323
-	const ORBIT_TURNS := 1.34
-	const RISE_DURATION := 1.46
+	const MOTE_COUNT := 34
+	const BURST_MOTE_COUNT := 12
+	const IGNITION_SPARK_COUNT := 7
+	const RISE_DURATION := 1.52
+	const BURST_START := 1.48
+	const BURST_DURATION := 0.68
 
 	var _bottle: Control
 	var _front_pass: bool = false
@@ -26,6 +28,35 @@ class CompletionDustLayer extends Control:
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		z_index = 3 if front_pass else 0
 		set_process(false)
+
+	func _seed(index: int, salt: float) -> float:
+		var value: float = sin(float(index) * 12.9898 + salt * 78.233) * 43758.5453
+		return fposmod(value, 1.0)
+
+	func _draw_soft_spark(
+		position: Vector2,
+		radius: float,
+		spark_color: Color,
+		alpha: float,
+		scale_value: float
+	) -> void:
+		if alpha <= 0.002:
+			return
+		draw_circle(
+			position,
+			radius * 3.0,
+			Color(spark_color.r, spark_color.g, spark_color.b, 0.16 * alpha)
+		)
+		draw_circle(
+			position,
+			radius,
+			Color(spark_color.r, spark_color.g, spark_color.b, 0.92 * alpha)
+		)
+		draw_circle(
+			position,
+			maxf(0.55, radius * 0.36),
+			Color(1.0, 0.98, 0.88, 0.72 * alpha)
+		)
 
 	func _draw() -> void:
 		if not is_instance_valid(_bottle):
@@ -40,156 +71,300 @@ class CompletionDustLayer extends Control:
 			return
 
 		var scale_value: float = clampf(rect.size.x / 160.0, 0.62, 1.15)
-		var overall_fade: float = smoothstep(0.0, 0.12, elapsed) * (
-			1.0 - smoothstep(1.82, 2.10, elapsed)
-		)
-		if overall_fade <= 0.001:
+		var finale_fade: float = 1.0 - smoothstep(2.12, 2.42, elapsed)
+		if finale_fade <= 0.001:
 			return
 
-		var champagne := essence_color.lerp(Color(1.0, 0.93, 0.77, 1.0), 0.54)
-		var gold := Color(1.0, 0.78, 0.46, 1.0)
+		var champagne: Color = essence_color.lerp(Color(1.0, 0.93, 0.77, 1.0), 0.40)
+		var gold := Color(1.0, 0.76, 0.43, 1.0)
+		var bright_essence: Color = essence_color.lerp(Color(1.0, 0.98, 0.88, 1.0), 0.62)
 		var centre_x: float = rect.get_center().x
+		var base_point := Vector2(centre_x, rect.position.y + rect.size.y * 0.91)
+		var neck_point := Vector2(centre_x, rect.position.y + rect.size.y * 0.105)
 
+		# A quick ignition makes the magic feel as though it starts inside the vial.
+		if _front_pass and elapsed < 0.38:
+			var ignition_progress: float = clampf(elapsed / 0.38, 0.0, 1.0)
+			var ignition_ease: float = 1.0 - pow(1.0 - ignition_progress, 2.2)
+			var ignition_fade: float = 1.0 - smoothstep(0.18, 1.0, ignition_progress)
+			var ignition_radius: float = (3.0 + ignition_ease * 11.0) * scale_value
+			draw_circle(
+				base_point,
+				ignition_radius * 0.72,
+				Color(
+					bright_essence.r,
+					bright_essence.g,
+					bright_essence.b,
+					0.10 * ignition_fade
+				)
+			)
+			for spark_index in range(IGNITION_SPARK_COUNT):
+				var spark_angle: float = (
+					TAU * float(spark_index) / float(IGNITION_SPARK_COUNT)
+					+ _seed(spark_index, 2.7) * 0.38
+				)
+				var spark_distance: float = (
+					4.0 + ignition_ease * (7.0 + _seed(spark_index, 4.1) * 10.0)
+				) * scale_value
+				var spark_position := base_point + Vector2(
+					cos(spark_angle) * spark_distance,
+					sin(spark_angle) * spark_distance * 0.34 - ignition_ease * 5.0 * scale_value
+				)
+				var spark_alpha: float = ignition_fade * finale_fade
+				var spark_color: Color = gold if spark_index % 3 == 0 else bright_essence
+				var spark_radius: float = (0.85 + _seed(spark_index, 6.4) * 0.7) * scale_value
+				_draw_soft_spark(
+					spark_position,
+					spark_radius,
+					spark_color,
+					spark_alpha,
+					scale_value
+				)
+
+		# The main swarm has several personalities: tight curls, wide swoops,
+		# little stalls and quick darts. No two motes share the same orbit.
 		for mote_index in range(MOTE_COUNT):
-			var phase: float = float(mote_index) * GOLDEN_ANGLE
-			var birth_phase: float = fposmod(float(mote_index) * 0.6180339, 1.0)
-			var birth_time: float = birth_phase * 0.43
+			var seed_a: float = _seed(mote_index, 1.7)
+			var seed_b: float = _seed(mote_index, 5.3)
+			var seed_c: float = _seed(mote_index, 9.1)
+			var birth_time: float = seed_a * 0.17
 			var particle_age: float = elapsed - birth_time
-			if particle_age < 0.0 or particle_age > RISE_DURATION:
+			var particle_duration: float = RISE_DURATION * (0.88 + seed_b * 0.24)
+			if particle_age < 0.0 or particle_age > particle_duration:
 				continue
 
-			var travel: float = clampf(particle_age / RISE_DURATION, 0.0, 1.0)
+			var travel: float = clampf(particle_age / particle_duration, 0.0, 1.0)
 			var rise: float = smoothstep(0.0, 1.0, travel)
-			var normalized_y: float = lerpf(0.915, 0.075, rise)
+			var normalized_y: float = lerpf(0.91, 0.105, rise)
+			var phase: float = seed_a * TAU
+			var path_mode: int = mote_index % 4
+			match path_mode:
+				0:
+					normalized_y += sin(travel * TAU * 0.78 + phase) * 0.022
+				1:
+					normalized_y += sin(travel * TAU * 1.24 + phase) * 0.052 * sin(PI * travel)
+				2:
+					normalized_y -= 0.072 * sin(PI * travel)
+				_:
+					normalized_y += sin(travel * TAU * 1.85 + phase) * 0.031
+			normalized_y = clampf(normalized_y, 0.085, 0.95)
+
 			var profile: Vector2 = _bottle.call("_get_profile_at", normalized_y)
 			var glass_half_width: float = rect.size.x * profile.y
-			var orbit_radius: float = maxf(2.0, glass_half_width + 1.15 * scale_value)
-
+			var turn_count: float = lerpf(0.58, 1.56, seed_b)
+			var spin_direction: float = -1.0 if seed_c < 0.16 else 1.0
+			var loop_amount: float = sin(travel * TAU * (0.62 + seed_c * 0.55) + phase)
 			var orbit_angle: float = (
 				phase
-				+ rise * TAU * ORBIT_TURNS
-				+ 0.13 * sin(rise * TAU * 1.6 + phase * 0.37)
+				+ spin_direction * TAU * turn_count * rise
+				+ loop_amount * (0.16 + seed_b * 0.18)
+				+ sin(travel * TAU * 2.1 + phase * 1.7) * 0.11
 			)
-			var depth: float = cos(orbit_angle)
+			var orbit_sway: float = sin(travel * TAU * (1.1 + seed_a) + phase) * (
+				2.0 + seed_c * 3.5
+			)
+			var orbit_gap: float = lerpf(1.0, 10.0, seed_b)
+			if path_mode == 1:
+				orbit_gap += 3.0 * sin(travel * TAU + phase)
+			elif path_mode == 2:
+				orbit_gap -= 1.8
+			var orbit_radius: float = maxf(2.0, glass_half_width + orbit_gap + orbit_sway)
 			var side_offset: float = sin(orbit_angle) * orbit_radius
-			var exit_spread: float = smoothstep(0.82, 1.0, rise) * sin(phase * 1.7) * 3.2 * scale_value
+			if path_mode == 3:
+				side_offset += sin(travel * PI * 2.0 + phase) * 4.0 * scale_value
 			var mote_position := Vector2(
-				centre_x + side_offset + exit_spread,
+				centre_x + side_offset,
 				rect.position.y + rect.size.y * normalized_y
-					+ sin(orbit_angle * 1.4 + phase) * 0.85 * scale_value
+					+ cos(orbit_angle + phase * 0.3) * (0.8 + seed_a * 1.8) * scale_value
 			)
 
+			var depth: float = cos(orbit_angle)
 			var depth_visibility: float
 			if _front_pass:
-				depth_visibility = smoothstep(-0.26, 0.24, depth)
+				depth_visibility = smoothstep(-0.22, 0.24, depth)
 			else:
-				depth_visibility = 1.0 - smoothstep(-0.24, 0.26, depth)
+				depth_visibility = 1.0 - smoothstep(-0.24, 0.22, depth)
 			if depth_visibility <= 0.002:
 				continue
 
-			var rise_fade: float = smoothstep(0.015, 0.13, rise) * (
-				1.0 - smoothstep(0.86, 1.0, rise)
+			var particle_fade: float = (
+				smoothstep(0.015, 0.14, travel)
+				* (1.0 - smoothstep(0.80, 1.0, travel))
+				* finale_fade
+				* depth_visibility
 			)
-			var particle_fade: float = rise_fade * overall_fade * depth_visibility
 			if not _front_pass:
-				particle_fade *= 0.42
+				particle_fade *= 0.32
 			if particle_fade <= 0.001:
 				continue
 
-			var size_wave: float = 0.5 + 0.5 * sin(phase * 2.13 + 0.8)
-			var particle_radius: float = (0.76 + size_wave * 0.82) * scale_value
-			var mote_color: Color = champagne
-			if mote_index % 6 == 0:
+			var is_leader: bool = mote_index % 7 == 0
+			var particle_radius: float = (
+				0.76 + seed_c * 1.28 + (0.72 if is_leader else 0.0)
+			) * scale_value
+			var mote_color: Color = essence_color.lerp(champagne, 0.26 + seed_b * 0.24)
+			if mote_index % 8 == 0:
 				mote_color = gold
-			elif mote_index % 3 == 0:
-				mote_color = essence_color.lerp(champagne, 0.30)
+			elif is_leader:
+				mote_color = bright_essence
 
-			var halo_alpha: float = 0.18 * particle_fade
-			var core_alpha: float = 0.88 * particle_fade
-			draw_circle(
-				mote_position,
-				particle_radius * 3.1,
-				Color(mote_color.r, mote_color.g, mote_color.b, halo_alpha)
-			)
-			draw_circle(
+			_draw_soft_spark(
 				mote_position,
 				particle_radius,
-				Color(mote_color.r, mote_color.g, mote_color.b, core_alpha)
+				mote_color,
+				particle_fade,
+				scale_value
 			)
 
-			# Tiny directional flecks add motion without joining into a ribbon.
-			if mote_index % 3 == 0:
-				var travel_tangent := Vector2(
-					cos(orbit_angle) * 0.72,
-					-0.64
+			# A short, varied tail gives the faster motes a sense of acceleration.
+			if mote_index % 2 == 0:
+				var tangent := Vector2(
+					cos(orbit_angle) * spin_direction * 0.74 + loop_amount * 0.18,
+					-1.0
 				).normalized()
-				var streak_length: float = (2.0 + size_wave * 1.8) * scale_value
-				var streak_color := Color(
+				var tail_length: float = (2.4 + seed_b * 4.8) * scale_value
+				var tail_color := Color(
 					mote_color.r,
 					mote_color.g,
 					mote_color.b,
-					0.26 * particle_fade
+					0.42 * particle_fade
 				)
 				draw_line(
-					mote_position - travel_tangent * streak_length * 0.5,
-					mote_position + travel_tangent * streak_length * 0.5,
-					streak_color,
-					maxf(0.65, 0.85 * scale_value),
+					mote_position - tangent * tail_length,
+					mote_position + tangent * tail_length * 0.20,
+					tail_color,
+					maxf(0.75, (0.85 + seed_b * 0.35) * scale_value),
 					true
 				)
 
-			# Short glints catch the actual glass edge as a mote crosses the front.
-			if _front_pass and absf(sin(orbit_angle)) > 0.72:
+			# Larger sparks occasionally catch the glass with a quick warm glint.
+			if _front_pass and is_leader and absf(sin(orbit_angle)) > 0.66:
 				var glint_pulse: float = pow(
-					maxf(0.0, sin(elapsed * 12.0 + phase)),
-					5.0
+					maxf(0.0, sin(elapsed * (10.0 + seed_a * 7.0) + phase)),
+					6.0
 				)
-				if glint_pulse > 0.20:
+				if glint_pulse > 0.22:
 					var edge_x: float = centre_x + signf(sin(orbit_angle)) * (
-						glass_half_width - 1.1 * scale_value
+						glass_half_width - 0.8 * scale_value
 					)
 					var glint_position := Vector2(edge_x, mote_position.y)
-					var glint_color := Color(
-						1.0,
-						0.96,
-						0.82,
-						0.42 * glint_pulse * particle_fade
-					)
 					draw_line(
-						glint_position + Vector2(-1.4, -2.8) * scale_value,
-						glint_position + Vector2(1.4, 2.8) * scale_value,
-						glint_color,
-						maxf(0.7, scale_value),
+						glint_position + Vector2(-1.6, -3.2) * scale_value,
+						glint_position + Vector2(1.6, 3.2) * scale_value,
+						Color(1.0, 0.97, 0.84, 0.68 * glint_pulse * particle_fade),
+						maxf(0.8, 1.0 * scale_value),
 						true
 					)
 
-			# A few motes briefly twinkle, staying particle-sized rather than
-			# becoming a large detached star at the bottle mouth.
-			if _front_pass and mote_index % 9 == 0:
+			# Occasional asymmetric twinkles make the swarm feel irregular, not sequenced.
+			if _front_pass and (mote_index % 6 == 2 or is_leader):
 				var twinkle: float = pow(
-					maxf(0.0, sin(elapsed * 14.0 + phase * 1.4)),
-					7.0
+					maxf(0.0, sin(elapsed * (11.0 + seed_c * 5.0) + phase * 1.3)),
+					8.0
 				)
-				if twinkle > 0.42:
-					var ray: float = (1.8 + twinkle * 1.7) * scale_value
+				if twinkle > 0.56:
+					var ray_length: float = (2.0 + twinkle * 2.6) * scale_value
+					var ray_direction := Vector2(
+						cos(phase + elapsed * 1.4),
+						sin(phase + elapsed * 1.4)
+					)
 					var sparkle_color := Color(
 						1.0,
 						0.98,
-						0.88,
-						0.64 * twinkle * particle_fade
+						0.89,
+						0.78 * twinkle * particle_fade
 					)
 					draw_line(
-						mote_position - Vector2(ray, 0.0),
-						mote_position + Vector2(ray, 0.0),
+						mote_position - ray_direction * ray_length,
+						mote_position + ray_direction * ray_length,
 						sparkle_color,
-						0.8,
+						maxf(0.7, 0.9 * scale_value),
 						true
 					)
 					draw_line(
-						mote_position - Vector2(0.0, ray),
-						mote_position + Vector2(0.0, ray),
+						mote_position - ray_direction.orthogonal() * ray_length * 0.58,
+						mote_position + ray_direction.orthogonal() * ray_length * 0.58,
 						sparkle_color,
-						0.8,
+						maxf(0.65, 0.75 * scale_value),
+						true
+					)
+
+		# At the neck, the rising swarm releases into a compact, bright burst.
+		if _front_pass:
+			var burst_progress: float = clampf(
+				(elapsed - BURST_START) / BURST_DURATION,
+				0.0,
+				1.0
+			)
+			if elapsed >= BURST_START and burst_progress < 1.0:
+				var burst_ease: float = 1.0 - pow(1.0 - burst_progress, 2.0)
+				var burst_fade: float = (
+					smoothstep(0.0, 0.09, burst_progress)
+					* (1.0 - smoothstep(0.70, 1.0, burst_progress))
+					* finale_fade
+				)
+				var flash: float = (
+					smoothstep(0.0, 0.10, burst_progress)
+					* (1.0 - smoothstep(0.16, 0.40, burst_progress))
+				)
+				if flash > 0.001:
+					draw_circle(
+						neck_point,
+						(5.0 + flash * 8.0) * scale_value,
+						Color(
+							bright_essence.r,
+							bright_essence.g,
+							bright_essence.b,
+							0.14 * flash
+						)
+					)
+					draw_circle(
+						neck_point,
+						(1.5 + flash * 1.6) * scale_value,
+						Color(1.0, 0.99, 0.91, 0.88 * flash)
+					)
+
+				for burst_index in range(BURST_MOTE_COUNT):
+					var burst_seed: float = _seed(burst_index, 13.7)
+					var burst_angle: float = (
+						TAU * float(burst_index) / float(BURST_MOTE_COUNT)
+						+ (burst_seed - 0.5) * 0.52
+					)
+					var burst_direction := Vector2(cos(burst_angle), sin(burst_angle) * 0.78)
+					var burst_distance: float = (
+						4.0 + burst_ease * (13.0 + burst_seed * 13.0)
+					) * scale_value
+					var curl: Vector2 = Vector2(
+						sin(burst_progress * TAU + burst_seed * TAU) * 2.8,
+						cos(burst_progress * TAU + burst_seed * TAU) * 1.8
+					) * scale_value
+					var burst_position: Vector2 = (
+						neck_point + burst_direction * burst_distance + curl
+					)
+					var burst_color: Color = (
+						gold if burst_index % 4 == 0 else bright_essence.lerp(champagne, burst_seed * 0.32)
+					)
+					var burst_radius: float = (
+						0.92 + burst_seed * 1.35 + (0.45 if burst_index % 5 == 0 else 0.0)
+					) * scale_value
+					_draw_soft_spark(
+						burst_position,
+						burst_radius,
+						burst_color,
+						burst_fade,
+						scale_value
+					)
+					var burst_tail: float = (2.0 + burst_seed * 3.6) * scale_value
+					draw_line(
+						burst_position - burst_direction * burst_tail,
+						burst_position,
+						Color(
+							burst_color.r,
+							burst_color.g,
+							burst_color.b,
+							0.38 * burst_fade
+						),
+						maxf(0.7, scale_value),
 						true
 					)
 
