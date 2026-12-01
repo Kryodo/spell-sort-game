@@ -9,6 +9,8 @@ const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 )
 const REFERENCE_AREA_CURVE_SAMPLES := 48
 const COMPLETION_AWAKEN_DURATION := 2.52
+const IDLE_SURFACE_ACTIVITY := 0.18
+const IDLE_STATE_EPSILON := 0.001
 
 class CompletionDustLayer extends Control:
 	const MOTE_COUNT := 42
@@ -506,6 +508,7 @@ func setup(index: int, label: String, variant: int, palette: Dictionary, content
 	super.setup(index, label, variant, palette, contents)
 	_reset_pour_surface_state()
 	_reset_completion_awakening()
+	_wake_render_processing()
 
 
 func set_contents(contents: Array) -> void:
@@ -513,6 +516,74 @@ func set_contents(contents: Array) -> void:
 	super.set_contents(contents)
 	_reset_pour_surface_state()
 	_reset_completion_awakening()
+	_wake_render_processing()
+
+
+func set_preview(contents: Array, level: float) -> void:
+	super.set_preview(contents, level)
+	_wake_render_processing()
+
+
+func set_feedback(selected: bool, targeted: bool, dragging: bool) -> void:
+	super.set_feedback(selected, targeted, dragging)
+	_wake_render_processing()
+
+
+func set_drag_motion(active: bool) -> void:
+	super.set_drag_motion(active)
+	_wake_render_processing()
+
+
+func set_pose(pose: Vector2) -> void:
+	super.set_pose(pose)
+	_wake_render_processing()
+
+
+func set_draw_scale(value: float) -> void:
+	super.set_draw_scale(value)
+	_wake_render_processing()
+
+
+func reset_motion() -> void:
+	super.reset_motion()
+	_wake_render_processing()
+
+
+func trigger_slosh(strength: float = 0.12) -> void:
+	super.trigger_slosh(strength)
+	_wake_render_processing()
+
+
+func set_front_mouth_lip_active(active: bool) -> void:
+	super.set_front_mouth_lip_active(active)
+	if active:
+		_wake_render_processing()
+
+
+func _wake_render_processing() -> void:
+	# A static precomputed vial has no reason to run a per-frame script loop.
+	# All meaningful animation entry points explicitly wake it.
+	set_process(true)
+
+
+func _is_render_state_settled() -> bool:
+	return (
+		not _completion_awaken_active
+		and not _pour_surface_active
+		and _pour_surface_release <= IDLE_STATE_EPSILON
+		and not _selected
+		and not _targeted
+		and not _dragging
+		and not _drag_motion
+		and _drag_motion_release_timer <= IDLE_STATE_EPSILON
+		and absf(_slosh) <= IDLE_STATE_EPSILON
+		and absf(_slosh_velocity) <= IDLE_STATE_EPSILON
+		and absf(_surface_activity - IDLE_SURFACE_ACTIVITY) <= IDLE_STATE_EPSILON
+		and absf(_lift) <= IDLE_STATE_EPSILON
+		and absf(_tilt) <= IDLE_STATE_EPSILON
+		and absf(_draw_scale - 1.0) <= IDLE_STATE_EPSILON
+		and absf(_pour_visual_weight) <= IDLE_STATE_EPSILON
+	)
 
 
 func _reset_pour_surface_state() -> void:
@@ -536,6 +607,8 @@ func set_pour_surface_active(active: bool, strength: float = 0.82) -> void:
 		_pour_surface_release = 1.0
 
 	_update_pour_surface_shader_state()
+	if active or _pour_surface_release > IDLE_STATE_EPSILON:
+		_wake_render_processing()
 
 
 func _update_pour_surface_shader_state() -> void:
@@ -1055,6 +1128,7 @@ func play_completion_awakening(essence_color: Color) -> void:
 	_completion_awaken_elapsed = 0.0
 	_completion_awaken_color = essence_color
 	_queue_completion_dust_redraw()
+	_wake_render_processing()
 
 
 func _advance_completion_awakening(delta: float) -> void:
@@ -1109,6 +1183,11 @@ func _process(delta: float) -> void:
 		)
 		_update_pour_surface_shader_state()
 	_update_liquid_mesh_transform()
+
+	# Once pose, slosh, surface settling and event effects are finished, freeze
+	# this bottle until an interaction explicitly wakes its renderer again.
+	if _is_render_state_settled():
+		set_process(false)
 
 
 func _draw_liquid(_rect: Rect2) -> void:
