@@ -418,6 +418,9 @@ class BottleCompletionEffects extends Control:
 	const MOTE_DURATION := 1.18
 	const MOTE_STAGGER := 0.075
 	const ORBIT_TURNS := 1.55
+	const DUST_MOTE_COUNT := 11
+	const VEIL_SPIRAL_TURNS := 1.55
+	const VEIL_TRAIL_LENGTH := 0.66
 
 	var _bottles: Array = []
 	var _palette: Dictionary = {}
@@ -450,7 +453,7 @@ class BottleCompletionEffects extends Control:
 			essence,
 			Color(0.45, 0.78, 0.75, 1.0)
 		)
-		var mote_color: Color = essence_color.lerp(Color(0.92, 1.0, 0.97, 1.0), 0.24)
+		var mote_color: Color = essence_color.lerp(Color(1.0, 0.82, 0.48, 1.0), 0.16)
 		_animations.append({
 			"vial_index": vial_index,
 			"elapsed": 0.0,
@@ -494,6 +497,131 @@ class BottleCompletionEffects extends Control:
 			var base_y: float = vial.position.y + vessel_rect.position.y + vessel_rect.size.y * 0.90
 			var neck_y: float = vial.position.y + vessel_rect.position.y + vessel_rect.size.y * 0.13
 			var orbit_radius: float = vessel_rect.size.x * 0.46
+			var total_duration: float = MOTE_DURATION + MOTE_STAGGER * float(MOTE_COUNT - 1)
+			var veil_progress: float = clampf(elapsed / (total_duration * 0.90), 0.0, 1.0)
+			var veil_start: float = maxf(0.0, veil_progress - VEIL_TRAIL_LENGTH)
+			var veil_fade_in: float = smoothstep(0.0, 0.16, elapsed)
+			var veil_fade_out: float = 1.0 - smoothstep(total_duration - 0.28, total_duration, elapsed)
+			var veil_fade: float = veil_fade_in * veil_fade_out
+			var gold_color := Color(1.0, 0.78, 0.38, 1.0)
+			var champagne_color := Color(1.0, 0.93, 0.70, 1.0)
+
+			# A pair of translucent helix ribbons rises around the bottle.
+			# Layered strokes create a soft veil without extra nodes or textures.
+			if veil_progress > veil_start + 0.015 and veil_fade > 0.005:
+				var veil_points := PackedVector2Array()
+				var veil_echo_points := PackedVector2Array()
+				const VEIL_SAMPLES := 33
+				for sample_index in range(VEIL_SAMPLES):
+					var sample_t: float = float(sample_index) / float(VEIL_SAMPLES - 1)
+					var rise: float = lerpf(veil_start, veil_progress, sample_t)
+					var angle: float = rise * TAU * VEIL_SPIRAL_TURNS + elapsed * 1.05
+					var echo_angle: float = angle + PI
+					var rise_y: float = lerpf(base_y, neck_y, rise)
+					veil_points.append(Vector2(
+						centre_x + sin(angle) * orbit_radius * 0.90,
+						rise_y
+					))
+					veil_echo_points.append(Vector2(
+						centre_x + sin(echo_angle) * orbit_radius * 0.82,
+						rise_y
+					))
+
+				draw_polyline(
+					veil_points,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.15 * veil_fade),
+					10.0,
+					true
+				)
+				draw_polyline(
+					veil_points,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.19 * veil_fade),
+					5.0,
+					true
+				)
+				draw_polyline(
+					veil_points,
+					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.42 * veil_fade),
+					1.25,
+					true
+				)
+				draw_polyline(
+					veil_echo_points,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.075 * veil_fade),
+					7.0,
+					true
+				)
+				draw_polyline(
+					veil_echo_points,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.09 * veil_fade),
+					3.0,
+					true
+				)
+
+			# Fine fairy-dust motes ride the moving veil, with a few brighter twinkles.
+			for dust_index in range(DUST_MOTE_COUNT):
+				var dust_progress: float = veil_progress - float(dust_index) * 0.055
+				if dust_progress <= 0.0:
+					continue
+				var dust_angle: float = (
+					dust_progress * TAU * VEIL_SPIRAL_TURNS
+					+ elapsed * 1.05
+					+ sin(elapsed * 3.4 + float(dust_index) * 1.7) * 0.10
+				)
+				var dust_position := Vector2(
+					centre_x + sin(dust_angle) * orbit_radius * 0.92,
+					lerpf(base_y, neck_y, dust_progress)
+						+ cos(elapsed * 4.2 + float(dust_index) * 1.9) * 1.8
+				)
+				var dust_depth: float = 0.5 + 0.5 * cos(dust_angle)
+				var dust_radius: float = lerpf(0.62, 1.02, dust_depth)
+				var dust_twinkle: float = 0.62 + 0.38 * (
+					0.5 + 0.5 * sin(elapsed * 10.5 + float(dust_index) * 2.2)
+				)
+				var dust_fade: float = (
+					smoothstep(0.0, 0.08, dust_progress)
+					* (1.0 - smoothstep(0.78, 1.0, dust_progress))
+					* veil_fade
+				)
+				if dust_fade <= 0.005:
+					continue
+				draw_circle(
+					dust_position,
+					dust_radius * 2.8,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.17 * dust_fade * dust_twinkle)
+				)
+				draw_circle(
+					dust_position,
+					dust_radius * 0.78,
+					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.86 * dust_fade * dust_twinkle)
+				)
+				if dust_index % 3 == 0:
+					var star_pulse: float = pow(
+						maxf(0.0, sin(elapsed * 7.8 + float(dust_index) * 1.9)),
+						6.0
+					)
+					if star_pulse > 0.34:
+						var star_size: float = 1.4 + star_pulse * 1.2
+						var star_color := Color(
+							1.0,
+							0.94,
+							0.76,
+							0.72 * star_pulse * dust_fade
+						)
+						draw_line(
+							dust_position + Vector2(-star_size, 0.0),
+							dust_position + Vector2(star_size, 0.0),
+							star_color,
+							0.75,
+							true
+						)
+						draw_line(
+							dust_position + Vector2(0.0, -star_size),
+							dust_position + Vector2(0.0, star_size),
+							star_color,
+							0.75,
+							true
+						)
 
 			for mote_index in range(MOTE_COUNT):
 				var delay: float = float(mote_index) * MOTE_STAGGER
@@ -532,13 +660,18 @@ class BottleCompletionEffects extends Control:
 				)
 				draw_circle(
 					position_value,
-					radius * 3.4,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.20 * fade)
+					radius * 3.6,
+					Color(gold_color.r, gold_color.g, gold_color.b, 0.20 * fade)
+				)
+				draw_circle(
+					position_value,
+					radius * 2.0,
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.22 * fade)
 				)
 				draw_circle(
 					position_value,
 					radius,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.94 * fade)
+					Color(mote_color.r, mote_color.g, mote_color.b, 0.96 * fade)
 				)
 				draw_circle(
 					position_value + Vector2(-0.35, -0.40),
@@ -558,8 +691,8 @@ class BottleCompletionEffects extends Control:
 			var glint_alpha: float = 0.86 * glint_pulse
 			if glint_alpha > 0.02:
 				var edge_offset: float = vessel_rect.size.x * 0.365
-				var glint_color := Color(0.98, 1.0, 0.99, glint_alpha)
-				var glint_halo := Color(0.90, 1.0, 0.96, 0.24 * glint_pulse)
+				var glint_color := Color(1.0, 0.95, 0.80, glint_alpha)
+				var glint_halo := Color(1.0, 0.79, 0.43, 0.28 * glint_pulse)
 				draw_line(
 					Vector2(centre_x - edge_offset - 1.0, glint_y + 7.0),
 					Vector2(centre_x - edge_offset + 0.5, glint_y - 7.0),
