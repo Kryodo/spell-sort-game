@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1280" viewBox="0 0 720 1280">
+<defs>
+    <linearGradient id="sanctuary" x1="0" y1="0" x2="0.08" y2="1">
+      <stop offset="0" stop-color="#1b1b13"/>
+      <stop offset="0.38" stop-color="#171a13"/>
+      <stop offset="0.72" stop-color="#101711"/>
+      <stop offset="1" stop-color="#090f0c"/>
+    </linearGradient>
+    <radialGradient id="warmAtmosphere" cx="50%" cy="39%" r="57%">
+      <stop offset="0" stop-color="#85704b" stop-opacity="0.16"/>
+      <stop offset="0.48" stop-color="#5a6540" stop-opacity="0.075"/>
+      <stop offset="1" stop-color="#0b120d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="archRecess" cx="48%" cy="36%" r="66%">
+      <stop offset="0" stop-color="#25281b"/>
+      <stop offset="0.54" stop-color="#141b13"/>
+      <stop offset="1" stop-color="#090f0c"/>
+    </radialGradient>
+    <linearGradient id="archStone" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#37392a"/>
+      <stop offset="0.28" stop-color="#57513a"/>
+      <stop offset="0.52" stop-color="#494b32"/>
+      <stop offset="0.78" stop-color="#514b35"/>
+      <stop offset="1" stop-color="#282d21"/>
+    </linearGradient>
+    <linearGradient id="carvedWood" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#856441"/>
+      <stop offset="0.28" stop-color="#58452f"/>
+      <stop offset="0.68" stop-color="#3b3022"/>
+      <stop offset="1" stop-color="#211e16"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#c1a06a"/>
+      <stop offset="0.34" stop-color="#91744a"/>
+      <stop offset="0.7" stop-color="#5b4b32"/>
+      <stop offset="1" stop-color="#ad8c58"/>
+    </linearGradient>
+    <radialGradient id="atlasInterior" cx="42%" cy="30%" r="74%">
+      <stop offset="0" stop-color="#35402d"/>
+      <stop offset="0.45" stop-color="#1d291e"/>
+      <stop offset="1" stop-color="#0c1511"/>
+    </radialGradient>
+    <linearGradient id="tabletop" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0" stop-color="#655039"/>
+      <stop offset="0.22" stop-color="#493925"/>
+      <stop offset="0.72" stop-color="#30291d"/>
+      <stop offset="1" stop-color="#211e17"/>
+    </linearGradient>
+    <linearGradient id="tableFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b5134"/>
+      <stop offset="0.18" stop-color="#463523"/>
+      <stop offset="0.65" stop-color="#2a241b"/>
+      <stop offset="1" stop-color="#121813"/>
+    </linearGradient>
+    <radialGradient id="tableWarmth" cx="50%" cy="26%" r="72%">
+      <stop offset="0" stop-color="#c18d4d" stop-opacity="0.12"/>
+      <stop offset="0.58" stop-color="#9c7041" stop-opacity="0.045"/>
+      <stop offset="1" stop-color="#9c7041" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#273627"/>
+      <stop offset="0.55" stop-color="#17251a"/>
+      <stop offset="1" stop-color="#0b140e"/>
+    </linearGradient>
+    <radialGradient id="sconceGlow">
+      <stop offset="0" stop-color="#e2ad63" stop-opacity="0.28"/>
+      <stop offset="0.38" stop-color="#c48b4e" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#bd8146" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vignette" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#030705" stop-opacity="0.72"/>
+      <stop offset="0.28" stop-color="#030705" stop-opacity="0"/>
+      <stop offset="0.72" stop-color="#030705" stop-opacity="0"/>
+      <stop offset="1" stop-color="#030705" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="candleWax" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#806d4d"/>
+      <stop offset="0.24" stop-color="#c5ae7a"/>
+      <stop offset="0.62" stop-color="#d7c391"/>
+      <stop offset="1" stop-color="#766345"/>
+    </linearGradient>
+    <linearGradient id="candleBrass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#b99a61"/>
+      <stop offset="0.48" stop-color="#6f5837"/>
+      <stop offset="1" stop-color="#30291d"/>
+    </linearGradient>
+  </defs>
+
+<!-- Deep olive-brown sanctuary with a restrained warm centre -->
+  <rect width="720" height="1280" fill="url(#sanctuary)"/>
+  <rect width="720" height="1280" fill="url(#warmAtmosphere)"/>
+  <path d="M0 0H720V1020L664 986V376C664 181 552 88 360 88C168 88 56 181 56 376V986L0 1020Z"
+        fill="#0c130e" opacity="0.73"/>
+
+  <!-- Recessed organic arch: intentionally imperfect, broad and quiet -->
+  <path d="M48 786V416C48 211 157 105 359 105C557 105 672 214 672 416V786"
+        fill="none" stroke="#0a100c" stroke-width="92" stroke-linecap="round"/>
+  <path d="M48 786V416C48 211 157 105 359 105C557 105 672 214 672 416V786"
+        fill="none" stroke="url(#archStone)" stroke-opacity="0.64" stroke-width="67" stroke-linecap="round"/>
+  <path d="M78 786V418C78 236 173 137 359 137C543 137 642 237 642 418V786"
+        fill="none" stroke="#171e14" stroke-opacity="0.84" stroke-width="18" stroke-linecap="round"/>
+  <path d="M96 782V420C96 252 185 157 359 157C531 157 624 253 624 420V782"
+        fill="url(#archRecess)"/>
+  <path d="M118 780V421C118 271 198 180 359 180C521 180 602 271 602 421V780"
+        fill="none" stroke="#89734d" stroke-opacity="0.19" stroke-width="3"/>
+  <path d="M132 780V423C132 286 208 194 359 194C511 194 588 286 588 423V780"
+        fill="none" stroke="#98a06d" stroke-opacity="0.075" stroke-width="2"/>
+
+  <!-- A few carved botanical traces in the arch, not decorative clutter -->
+  <g fill="none" stroke="#a18b5d" stroke-opacity="0.14" stroke-width="2">
+    <path d="M84 574C105 554 110 526 101 501C124 515 132 543 118 564"/>
+    <path d="M636 575C615 555 610 527 619 502C596 516 588 544 602 565"/>
+    <path d="M91 609C106 591 125 582 142 584"/>
+    <path d="M629 610C614 592 595 583 578 585"/>
+  </g>
+  <g fill="#69784e" fill-opacity="0.13">
+    <path d="M99 526C84 505 86 484 104 470C119 493 117 511 99 526Z"/>
+    <path d="M621 527C636 506 634 485 616 471C601 494 603 512 621 527Z"/>
+  </g>
+</svg>
