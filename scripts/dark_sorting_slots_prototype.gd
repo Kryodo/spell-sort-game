@@ -414,13 +414,12 @@ class AmbientAtmosphere extends Control:
 
 
 class BottleCompletionEffects extends Control:
-	const MOTE_COUNT := 4
-	const MOTE_DURATION := 1.18
-	const MOTE_STAGGER := 0.075
-	const ORBIT_TURNS := 1.55
-	const DUST_MOTE_COUNT := 28
-	const VEIL_SPIRAL_TURNS := 1.55
-	const VEIL_TRAIL_LENGTH := 0.82
+	const ANIMATION_DURATION := 2.18
+	const WISP_COUNT := 3
+	const WISP_SAMPLE_COUNT := 25
+	const WISP_RISE_DURATION := 1.62
+	const DUST_COUNT := 22
+	const DUST_LIFETIME := 1.02
 
 	var _bottles: Array = []
 	var _palette: Dictionary = {}
@@ -444,7 +443,6 @@ class BottleCompletionEffects extends Control:
 		if not is_instance_valid(vial_value):
 			return
 
-		# A vial can have only one active completion flourish at a time.
 		for animation_index in range(_animations.size() - 1, -1, -1):
 			if int(_animations[animation_index]["vial_index"]) == vial_index:
 				_animations.remove_at(animation_index)
@@ -453,21 +451,22 @@ class BottleCompletionEffects extends Control:
 			essence,
 			Color(0.45, 0.78, 0.75, 1.0)
 		)
-		var mote_color: Color = essence_color.lerp(Color(1.0, 0.82, 0.48, 1.0), 0.16)
+		if vial_value.has_method("play_completion_awakening"):
+			vial_value.call("play_completion_awakening", essence_color)
+
 		_animations.append({
 			"vial_index": vial_index,
 			"elapsed": 0.0,
-			"color": mote_color
+			"color": essence_color
 		})
 		set_process(true)
 		queue_redraw()
 
 	func _process(delta: float) -> void:
-		var total_duration: float = MOTE_DURATION + MOTE_STAGGER * float(MOTE_COUNT - 1)
 		for animation_index in range(_animations.size() - 1, -1, -1):
 			var animation: Dictionary = _animations[animation_index]
 			var elapsed: float = float(animation["elapsed"]) + delta
-			if elapsed >= total_duration:
+			if elapsed >= ANIMATION_DURATION:
 				_animations.remove_at(animation_index)
 			else:
 				animation["elapsed"] = elapsed
@@ -477,11 +476,28 @@ class BottleCompletionEffects extends Control:
 			set_process(false)
 		queue_redraw()
 
-	func _build_ribbon_polygon(points: PackedVector2Array, half_width: float) -> PackedVector2Array:
+	func _get_bottle_parent_point(vial: Control, local_point: Vector2) -> Vector2:
+		var transformed_point: Vector2 = local_point
+		if vial.has_method("get_point_local_for_pose"):
+			var pose: Vector2 = vial.call("get_pose")
+			var draw_scale: float = float(vial.call("get_draw_scale"))
+			transformed_point = vial.call(
+				"get_point_local_for_pose",
+				local_point,
+				pose,
+				draw_scale
+			)
+		return vial.position + transformed_point
+
+	func _build_wisp_polygon(
+		points: PackedVector2Array,
+		half_width: float,
+		phase: float
+	) -> PackedVector2Array:
 		var left_edge := PackedVector2Array()
 		var right_edge := PackedVector2Array()
 		var polygon := PackedVector2Array()
-		if points.size() < 2:
+		if points.size() < 3:
 			return polygon
 
 		for point_index in range(points.size()):
@@ -492,8 +508,10 @@ class BottleCompletionEffects extends Control:
 				tangent = (points[point_index] - points[point_index - 1]).normalized()
 			else:
 				tangent = (points[point_index + 1] - points[point_index - 1]).normalized()
-			var progress: float = float(point_index) / float(points.size() - 1)
-			var taper: float = lerpf(0.22, 1.0, pow(maxf(0.0, sin(PI * progress)), 0.42))
+			var along: float = float(point_index) / float(points.size() - 1)
+			var petal_body: float = pow(maxf(0.0, sin(PI * along)), 0.52)
+			var uneven_fold: float = 0.82 + 0.18 * sin(along * TAU * 1.45 + phase)
+			var taper: float = lerpf(0.38, 1.0, petal_body) * uneven_fold
 			var offset: Vector2 = tangent.rotated(PI * 0.5) * half_width * taper
 			left_edge.append(points[point_index] + offset)
 			right_edge.append(points[point_index] - offset)
@@ -504,6 +522,13 @@ class BottleCompletionEffects extends Control:
 			polygon.append(right_edge[point_index])
 		return polygon
 
+	func _draw_four_point_star(centre: Vector2, radius: float, colour: Color) -> void:
+		var points := PackedVector2Array()
+		for point_index in range(8):
+			var angle: float = -PI * 0.5 + float(point_index) * PI * 0.25
+			var point_radius: float = radius if point_index % 2 == 0 else radius * 0.24
+			points.append(centre + Vector2(cos(angle), sin(angle)) * point_radius)
+		draw_colored_polygon(points, colour)
 
 	func _draw() -> void:
 		for animation in _animations:
@@ -513,262 +538,215 @@ class BottleCompletionEffects extends Control:
 			var vial_value: Variant = _bottles[vial_index]
 			if not is_instance_valid(vial_value):
 				continue
-
 			var vial := vial_value as Control
 			var vessel_rect: Rect2 = vial.call("_get_vessel_rect")
 			if vessel_rect.size.x <= 0.0 or vessel_rect.size.y <= 0.0:
 				continue
 
 			var elapsed: float = float(animation["elapsed"])
-			var mote_color: Color = animation["color"]
-			var centre_x: float = vial.position.x + vessel_rect.get_center().x
-			var base_y: float = vial.position.y + vessel_rect.position.y + vessel_rect.size.y * 0.90
-			var neck_y: float = vial.position.y + vessel_rect.position.y + vessel_rect.size.y * 0.13
-			var orbit_radius: float = vessel_rect.size.x * 0.46
-			var total_duration: float = MOTE_DURATION + MOTE_STAGGER * float(MOTE_COUNT - 1)
-			var veil_progress: float = clampf(elapsed / (total_duration * 0.90), 0.0, 1.0)
-			var veil_start: float = maxf(0.0, veil_progress - VEIL_TRAIL_LENGTH)
-			var veil_fade_in: float = smoothstep(0.0, 0.16, elapsed)
-			var veil_fade_out: float = 1.0 - smoothstep(total_duration - 0.28, total_duration, elapsed)
-			var veil_fade: float = veil_fade_in * veil_fade_out
-			var gold_color := Color(1.0, 0.78, 0.38, 1.0)
-			var champagne_color := Color(1.0, 0.93, 0.70, 1.0)
-
-			# A pair of translucent helix ribbons rises around the bottle.
-			# Layered strokes create a soft veil without extra nodes or textures.
-			if veil_progress > veil_start + 0.015 and veil_fade > 0.005:
-				var veil_points := PackedVector2Array()
-				var veil_echo_points := PackedVector2Array()
-				const VEIL_SAMPLES := 41
-				for sample_index in range(VEIL_SAMPLES):
-					var sample_t: float = float(sample_index) / float(VEIL_SAMPLES - 1)
-					var rise: float = lerpf(veil_start, veil_progress, sample_t)
-					var angle: float = rise * TAU * VEIL_SPIRAL_TURNS + elapsed * 1.35
-					var echo_angle: float = angle + PI
-					var rise_y: float = lerpf(base_y, neck_y, rise)
-					var ribbon_waver: float = sin(rise * TAU * 4.2 + elapsed * 5.6) * 2.1
-					var ribbon_x: float = (
-						centre_x
-						+ sin(angle) * orbit_radius * 0.94
-						+ ribbon_waver
-					)
-					veil_points.append(Vector2(ribbon_x, rise_y))
-					veil_echo_points.append(Vector2(
-						centre_x + sin(echo_angle) * orbit_radius * 0.88 - ribbon_waver * 0.72,
-						rise_y + cos(rise * TAU * 3.4 + elapsed * 4.8) * 1.2
-					))
-
-				# Filled, tapered ribbon bodies replace the thin paired line silhouette.
-				var primary_cloud: PackedVector2Array = _build_ribbon_polygon(
-					veil_points,
-					vessel_rect.size.x * 0.23
-				)
-				var primary_body: PackedVector2Array = _build_ribbon_polygon(
-					veil_points,
-					vessel_rect.size.x * 0.15
-				)
-				var primary_core: PackedVector2Array = _build_ribbon_polygon(
-					veil_points,
-					vessel_rect.size.x * 0.065
-				)
-				draw_colored_polygon(
-					primary_cloud,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.16 * veil_fade)
-				)
-				draw_colored_polygon(
-					primary_body,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.24 * veil_fade)
-				)
-				draw_colored_polygon(
-					primary_core,
-					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.26 * veil_fade)
-				)
-
-				# A wider, softer back sweep makes the helix feel volumetric rather than linear.
-				var echo_cloud: PackedVector2Array = _build_ribbon_polygon(
-					veil_echo_points,
-					vessel_rect.size.x * 0.19
-				)
-				var echo_body: PackedVector2Array = _build_ribbon_polygon(
-					veil_echo_points,
-					vessel_rect.size.x * 0.11
-				)
-				draw_colored_polygon(
-					echo_cloud,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.095 * veil_fade)
-				)
-				draw_colored_polygon(
-					echo_body,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.15 * veil_fade)
-				)
-
-			# Fine fairy-dust motes ride the moving veil, with a few brighter twinkles.
-			for dust_index in range(DUST_MOTE_COUNT):
-				var dust_phase: float = float(dust_index)
-				var dust_progress: float = veil_progress - dust_phase * 0.030
-				if dust_progress <= 0.0:
-					continue
-				var dust_angle: float = (
-					dust_progress * TAU * VEIL_SPIRAL_TURNS
-					+ elapsed * 1.35
-					+ sin(elapsed * 3.4 + dust_phase * 1.7) * 0.13
-				)
-				var dust_depth: float = 0.5 + 0.5 * cos(dust_angle)
-				var scatter_phase: float = dust_phase * 2.399
-				var scatter_width: float = vessel_rect.size.x * lerpf(0.10, 0.25, 0.5 + 0.5 * sin(scatter_phase))
-				var dust_scatter_x: float = sin(scatter_phase + elapsed * 2.8) * scatter_width
-				var dust_scatter_y: float = cos(scatter_phase * 1.31 + elapsed * 3.6) * vessel_rect.size.y * 0.018
-				var dust_position := Vector2(
-					centre_x + sin(dust_angle) * orbit_radius * 0.94 + dust_scatter_x,
-					lerpf(base_y, neck_y, dust_progress) + dust_scatter_y
-				)
-				var dust_radius: float = lerpf(0.92, 1.62, dust_depth)
-				var dust_twinkle: float = 0.42 + 0.58 * (
-					0.5 + 0.5 * sin(elapsed * 13.5 + scatter_phase)
-				)
-				var dust_fade: float = (
-					smoothstep(0.0, 0.08, dust_progress)
-					* (1.0 - smoothstep(0.78, 1.0, dust_progress))
-					* veil_fade
-				)
-				if dust_fade <= 0.005:
-					continue
-				draw_circle(
-					dust_position,
-					dust_radius * 3.6,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.24 * dust_fade * dust_twinkle)
-				)
-				draw_circle(
-					dust_position,
-					dust_radius,
-					Color(champagne_color.r, champagne_color.g, champagne_color.b, 0.96 * dust_fade * dust_twinkle)
-				)
-				if dust_index % 3 == 0:
-					var star_pulse: float = pow(
-						maxf(0.0, sin(elapsed * 11.4 + scatter_phase)),
-						2.2
-					)
-					if star_pulse > 0.22:
-						var star_size: float = 2.0 + star_pulse * 2.1
-						var star_color := Color(1.0, 0.97, 0.86, 0.94 * star_pulse * dust_fade)
-						draw_line(
-							dust_position + Vector2(-star_size, 0.0),
-							dust_position + Vector2(star_size, 0.0),
-							star_color,
-							1.2,
-							true
-						)
-						draw_line(
-							dust_position + Vector2(0.0, -star_size),
-							dust_position + Vector2(0.0, star_size),
-							star_color,
-							1.2,
-							true
-						)
-						draw_line(
-							dust_position + Vector2(-star_size * 0.58, -star_size * 0.58),
-							dust_position + Vector2(star_size * 0.58, star_size * 0.58),
-							star_color,
-							0.8,
-							true
-						)
-
-			for mote_index in range(MOTE_COUNT):
-				var delay: float = float(mote_index) * MOTE_STAGGER
-				var progress: float = (elapsed - delay) / MOTE_DURATION
-				if progress <= 0.0 or progress >= 1.0:
-					continue
-
-				var angle: float = progress * TAU * ORBIT_TURNS + float(mote_index) * TAU * 0.25
-				var depth: float = 0.5 + 0.5 * cos(angle)
-				var position_value := Vector2(
-					centre_x + sin(angle) * orbit_radius,
-					lerpf(base_y, neck_y, progress)
-				)
-				var fade_in: float = smoothstep(0.0, 0.12, progress)
-				var fade_out: float = 1.0 - smoothstep(0.72, 1.0, progress)
-				var fade: float = fade_in * fade_out
-				if fade <= 0.005:
-					continue
-
-				var radius: float = lerpf(1.30, 1.78, depth)
-				var trail_progress: float = maxf(0.0, progress - 0.042)
-				var trail_angle: float = (
-					trail_progress * TAU * ORBIT_TURNS
-					+ float(mote_index) * TAU * 0.25
-				)
-				var trail_position := Vector2(
-					centre_x + sin(trail_angle) * orbit_radius,
-					lerpf(base_y, neck_y, trail_progress)
-				)
-				draw_line(
-					trail_position,
-					position_value,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.62 * fade),
-					maxf(1.0, radius * 0.88),
-					true
-				)
-				draw_circle(
-					position_value,
-					radius * 4.0,
-					Color(gold_color.r, gold_color.g, gold_color.b, 0.32 * fade)
-				)
-				draw_circle(
-					position_value,
-					radius * 2.2,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.30 * fade)
-				)
-				draw_circle(
-					position_value,
-					radius,
-					Color(mote_color.r, mote_color.g, mote_color.b, 0.96 * fade)
-				)
-				draw_circle(
-					position_value + Vector2(-0.35, -0.40),
-					0.58,
-					Color(1.0, 1.0, 0.97, 0.88 * fade)
-				)
-
-			# Two short travelling glints briefly catch the glass edges.
-			var glint_progress: float = clampf(
-				elapsed / (MOTE_DURATION + MOTE_STAGGER * float(MOTE_COUNT - 1)),
-				0.0,
-				1.0
+			var essence_color: Color = animation["color"]
+			var champagne := essence_color.lerp(Color(1.0, 0.94, 0.73, 1.0), 0.48)
+			var gold := Color(1.0, 0.76, 0.39, 1.0)
+			var surface_point: Vector2 = vial.call("get_liquid_surface_position_in_parent")
+			var mouth_local: Vector2 = vial.call("get_mouth_local")
+			var mouth_point: Vector2 = _get_bottle_parent_point(vial, mouth_local)
+			var visual_width: float = vessel_rect.size.x * float(vial.call("get_draw_scale"))
+			var rise_height: float = maxf(24.0, surface_point.y - mouth_point.y)
+			var orbit_width: float = visual_width * 0.38
+			var wisps_fade: float = smoothstep(0.03, 0.22, elapsed) * (
+				1.0 - smoothstep(1.48, 1.94, elapsed)
 			)
-			var glint_travel: float = smoothstep(0.08, 0.92, glint_progress)
-			var glint_pulse: float = pow(maxf(0.0, sin(elapsed * 8.6 + 0.4)), 2.0)
-			var glint_y: float = lerpf(base_y - 8.0, neck_y + 7.0, glint_travel)
-			var glint_alpha: float = 0.86 * glint_pulse
-			if glint_alpha > 0.02:
-				var edge_offset: float = vessel_rect.size.x * 0.365
-				var glint_color := Color(1.0, 0.95, 0.80, glint_alpha)
-				var glint_halo := Color(1.0, 0.79, 0.43, 0.28 * glint_pulse)
+
+			# Three uneven essence wisps bloom directly from the liquid surface.
+			# Each is a filled petal-like flow with its own curl, width and path.
+			var wisp_phases: Array[float] = [-0.55, 1.85, 4.05]
+			var wisp_turns: Array[float] = [0.66, 0.94, 0.76]
+			var wisp_widths: Array[float] = [0.125, 0.105, 0.115]
+			for wisp_index in range(WISP_COUNT):
+				var phase: float = wisp_phases[wisp_index]
+				var turn_count: float = wisp_turns[wisp_index]
+				var rise_progress: float = clampf(
+					(elapsed - float(wisp_index) * 0.075) / WISP_RISE_DURATION,
+					0.0,
+					1.0
+				)
+				if rise_progress <= 0.035 or wisps_fade <= 0.005:
+					continue
+
+				var wisp_points := PackedVector2Array()
+				for sample_index in range(WISP_SAMPLE_COUNT):
+					var sample_t: float = float(sample_index) / float(WISP_SAMPLE_COUNT - 1)
+					var rise_t: float = sample_t * rise_progress
+					var path_angle: float = rise_t * TAU * turn_count + phase + elapsed * 0.92
+					var start_spread: float = sin(phase + 0.7) * visual_width * 0.16
+					var end_spread: float = sin(phase + 2.25) * visual_width * 0.075
+					var lateral_curl: float = sin(path_angle) * orbit_width * (
+						0.16 + 0.68 * sin(PI * rise_t * 0.88)
+					)
+					var organic_waver: float = sin(
+						rise_t * TAU * 2.0 + elapsed * 3.2 + phase
+					) * visual_width * 0.035
+					var point_x: float = (
+						lerpf(surface_point.x + start_spread, mouth_point.x + end_spread, rise_t)
+						+ lateral_curl
+						+ organic_waver
+					)
+					var point_y: float = lerpf(
+						surface_point.y + 1.0,
+						mouth_point.y - vessel_rect.size.y * 0.075,
+						rise_t
+					)
+					wisp_points.append(Vector2(point_x, point_y))
+
+				var half_width: float = visual_width * float(wisp_widths[wisp_index])
+				var glow_shape: PackedVector2Array = _build_wisp_polygon(
+					wisp_points,
+					half_width * 1.65,
+					phase
+				)
+				var body_shape: PackedVector2Array = _build_wisp_polygon(
+					wisp_points,
+					half_width,
+					phase + 0.8
+				)
+				var core_shape: PackedVector2Array = _build_wisp_polygon(
+					wisp_points,
+					half_width * 0.34,
+					phase + 1.6
+				)
+				var wisp_tint: Color = essence_color.lerp(
+					gold if wisp_index == 1 else champagne,
+					0.18 if wisp_index == 1 else 0.24
+				)
+				draw_colored_polygon(
+					glow_shape,
+					Color(gold.r, gold.g, gold.b, 0.105 * wisps_fade)
+				)
+				draw_colored_polygon(
+					body_shape,
+					Color(wisp_tint.r, wisp_tint.g, wisp_tint.b, 0.31 * wisps_fade)
+				)
+				draw_colored_polygon(
+					core_shape,
+					Color(champagne.r, champagne.g, champagne.b, 0.19 * wisps_fade)
+				)
+
+			# Fine fragments peel away from the wisps and drift outward as they rise.
+			for dust_index in range(DUST_COUNT):
+				var dust_phase: float = float(dust_index) * 2.399
+				var birth_progress: float = fposmod(float(dust_index) * 0.618, 1.0)
+				var birth_time: float = 0.16 + birth_progress * 0.76
+				var particle_age: float = elapsed - birth_time
+				if particle_age < 0.0 or particle_age >= DUST_LIFETIME:
+					continue
+				var life: float = clampf(particle_age / DUST_LIFETIME, 0.0, 1.0)
+				var origin_t: float = 0.12 + birth_progress * 0.72
+				var origin_angle: float = origin_t * TAU * 0.76 + dust_phase
+				var origin_spread: float = sin(dust_phase * 1.7) * visual_width * 0.12
+				var origin := Vector2(
+					lerpf(surface_point.x, mouth_point.x, origin_t)
+						+ sin(origin_angle) * orbit_width * 0.48
+						+ origin_spread,
+					lerpf(surface_point.y, mouth_point.y, origin_t)
+				)
+				var scatter_amount: float = visual_width * lerpf(
+					0.10,
+					0.34,
+					0.5 + 0.5 * sin(dust_phase * 1.31)
+				)
+				var particle_position := origin + Vector2(
+					sin(dust_phase + life * 3.1) * scatter_amount * life,
+					-life * rise_height * 0.18
+					+ cos(dust_phase * 1.4 + life * 3.8) * visual_width * 0.055 * life
+				)
+				var particle_fade: float = smoothstep(0.0, 0.12, life) * (
+					1.0 - smoothstep(0.58, 1.0, life)
+				)
+				var twinkle: float = 0.48 + 0.52 * (
+					0.5 + 0.5 * sin(elapsed * 12.5 + dust_phase)
+				)
+				var particle_radius: float = lerpf(0.72, 1.52, 0.5 + 0.5 * sin(dust_phase))
+				draw_circle(
+					particle_position,
+					particle_radius * 3.0,
+					Color(gold.r, gold.g, gold.b, 0.22 * particle_fade * twinkle)
+				)
+				draw_circle(
+					particle_position,
+					particle_radius,
+					Color(champagne.r, champagne.g, champagne.b, 0.90 * particle_fade * twinkle)
+				)
+				if dust_index % 5 == 0:
+					var spark_pulse: float = pow(
+						maxf(0.0, sin(elapsed * 9.0 + dust_phase)),
+						3.0
+					)
+					if spark_pulse > 0.28:
+						var spark_size: float = 1.5 + spark_pulse * 1.8
+						var spark_color := Color(1.0, 0.98, 0.88, 0.88 * spark_pulse * particle_fade)
+						draw_line(
+							particle_position + Vector2(-spark_size, 0.0),
+							particle_position + Vector2(spark_size, 0.0),
+							spark_color,
+							1.0,
+							true
+						)
+						draw_line(
+							particle_position + Vector2(0.0, -spark_size),
+							particle_position + Vector2(0.0, spark_size),
+							spark_color,
+							1.0,
+							true
+						)
+
+			# One small alchemical star forms above the neck as the wisps dissolve.
+			var star_fade: float = smoothstep(1.43, 1.66, elapsed) * (
+				1.0 - smoothstep(1.88, 2.12, elapsed)
+			)
+			if star_fade > 0.005:
+				var star_centre := mouth_point + Vector2(0.0, -vessel_rect.size.y * 0.075)
+				var star_approach: float = smoothstep(1.43, 1.73, elapsed)
+				var star_radius: float = lerpf(2.0, visual_width * 0.115, star_approach)
+				star_radius *= 1.0 + 0.08 * sin(elapsed * 12.0)
+				draw_circle(
+					star_centre,
+					star_radius * 2.7,
+					Color(gold.r, gold.g, gold.b, 0.20 * star_fade)
+				)
+				draw_arc(
+					star_centre,
+					star_radius * 1.55,
+					0.0,
+					TAU,
+					28,
+					Color(gold.r, gold.g, gold.b, 0.44 * star_fade),
+					1.0,
+					true
+				)
+				_draw_four_point_star(
+					star_centre,
+					star_radius,
+					Color(champagne.r, champagne.g, champagne.b, 0.96 * star_fade)
+				)
+				draw_circle(
+					star_centre,
+					maxf(1.0, star_radius * 0.18),
+					Color(1.0, 1.0, 0.97, star_fade)
+				)
+				var ray_length: float = star_radius * 1.75
+				var ray_color := Color(1.0, 0.97, 0.84, 0.76 * star_fade)
 				draw_line(
-					Vector2(centre_x - edge_offset - 1.0, glint_y + 7.0),
-					Vector2(centre_x - edge_offset + 0.5, glint_y - 7.0),
-					glint_halo,
-					4.0,
+					star_centre + Vector2(-ray_length, 0.0),
+					star_centre + Vector2(ray_length, 0.0),
+					ray_color,
+					1.15,
 					true
 				)
 				draw_line(
-					Vector2(centre_x - edge_offset - 1.0, glint_y + 6.0),
-					Vector2(centre_x - edge_offset + 0.5, glint_y - 6.0),
-					glint_color,
-					1.9,
-					true
-				)
-				draw_line(
-					Vector2(centre_x + edge_offset + 1.0, glint_y + 7.0),
-					Vector2(centre_x + edge_offset - 0.5, glint_y - 7.0),
-					glint_halo,
-					4.0,
-					true
-				)
-				draw_line(
-					Vector2(centre_x + edge_offset + 1.0, glint_y + 6.0),
-					Vector2(centre_x + edge_offset - 0.5, glint_y - 6.0),
-					glint_color,
-					1.9,
+					star_centre + Vector2(0.0, -ray_length),
+					star_centre + Vector2(0.0, ray_length),
+					ray_color,
+					1.15,
 					true
 				)
 

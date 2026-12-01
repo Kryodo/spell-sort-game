@@ -207,6 +207,10 @@ var _surface_reflection_layer: DynamicSurfaceReflectionLayer
 var _cached_liquid_bands: Array[Dictionary] = []
 var _cached_liquid_rect := Rect2()
 var _liquid_geometry_dirty: bool = true
+var _completion_awaken_active: bool = false
+var _completion_awaken_elapsed: float = 0.0
+var _completion_awaken_color: Color = Color.WHITE
+const COMPLETION_AWAKEN_DURATION := 0.92
 
 
 func _ready() -> void:
@@ -276,6 +280,8 @@ func _invalidate_liquid_geometry() -> void:
 
 
 func setup(index: int, label: String, variant: int, palette: Dictionary, contents: Array) -> void:
+	_completion_awaken_active = false
+	_completion_awaken_elapsed = 0.0
 	super.setup(index, label, variant, palette, contents)
 	_invalidate_liquid_geometry()
 
@@ -305,6 +311,21 @@ func _process(delta: float) -> void:
 		_front_mouth_lip_overlay.queue_redraw()
 	if is_instance_valid(_surface_reflection_layer) and _liquid_level > 0.001:
 		_surface_reflection_layer.queue_redraw()
+
+	if _completion_awaken_active:
+		_completion_awaken_elapsed += delta
+		if _completion_awaken_elapsed >= COMPLETION_AWAKEN_DURATION:
+			_completion_awaken_active = false
+		queue_redraw()
+
+
+func play_completion_awakening(essence_color: Color) -> void:
+	if _liquid_level <= 0.001 or _visual_contents.is_empty():
+		return
+	_completion_awaken_color = essence_color
+	_completion_awaken_elapsed = 0.0
+	_completion_awaken_active = true
+	queue_redraw()
 
 
 func set_front_mouth_lip_active(active: bool) -> void:
@@ -845,6 +866,67 @@ func _draw_liquid(_rect: Rect2) -> void:
 
 	_draw_window_bubbles(rect, visible_layers)
 	_draw_surface_bubble_activity(rect)
+	_draw_completion_liquid_awakening(rect)
+
+
+func _draw_completion_liquid_awakening(rect: Rect2) -> void:
+	if not _completion_awaken_active or _cached_liquid_bands.is_empty():
+		return
+
+	var progress: float = clampf(_completion_awaken_elapsed / COMPLETION_AWAKEN_DURATION, 0.0, 1.0)
+	var travel: float = smoothstep(0.04, 0.96, progress)
+	var chamber_bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
+	var chamber_top_y: float = rect.position.y + rect.size.y * _window_top_ratio
+	var pulse_y: float = lerpf(chamber_bottom_y, chamber_top_y, travel)
+	var pulse_width: float = maxf(4.0, rect.size.y * 0.052)
+	var pulse_fade: float = smoothstep(0.0, 0.12, _completion_awaken_elapsed)
+	pulse_fade *= 1.0 - smoothstep(0.62, 0.92, _completion_awaken_elapsed)
+	var pulse_color: Color = _completion_awaken_color.lerp(Color(1.0, 0.96, 0.78, 1.0), 0.46)
+
+	# Reuse the exact cached liquid silhouettes. Only vertex tint changes while
+	# the light front travels from the bottom of the filled chamber to its surface.
+	for band in _cached_liquid_bands:
+		var polygon: PackedVector2Array = band["polygon"]
+		var liquid_alpha: float = float(band["liquid_alpha"])
+		var pulse_colours := PackedColorArray()
+		for point in polygon:
+			var normalized_distance: float = absf(point.y - pulse_y) / pulse_width
+			var energy: float = exp(-normalized_distance * normalized_distance * 2.1)
+			var alpha: float = (0.018 + 0.30 * energy) * pulse_fade * liquid_alpha
+			pulse_colours.append(Color(
+				pulse_color.r,
+				pulse_color.g,
+				pulse_color.b,
+				alpha
+			))
+		draw_polygon(polygon, pulse_colours)
+
+	# The passing light blooms into a short ripple on the real meniscus.
+	if progress > 0.57:
+		var ripple_progress: float = smoothstep(0.57, 0.88, progress)
+		var surface_ratio: float = _window_bottom_ratio - (
+			(_window_bottom_ratio - _window_top_ratio)
+			* clampf(_liquid_level / float(CAPACITY), 0.0, 1.0)
+		)
+		var surface_y: float = rect.position.y + rect.size.y * surface_ratio
+		var surface_bounds: Vector2 = _window_bounds_at(surface_ratio)
+		var surface_half_width: float = rect.size.x * (surface_bounds.y - surface_bounds.x) * 0.5
+		var ripple_radius: float = lerpf(3.0, surface_half_width * 0.68, ripple_progress)
+		var ripple_points := PackedVector2Array()
+		const RIPPLE_SEGMENTS := 28
+		for point_index in range(RIPPLE_SEGMENTS + 1):
+			var angle: float = TAU * float(point_index) / float(RIPPLE_SEGMENTS)
+			ripple_points.append(Vector2(
+				rect.get_center().x + cos(angle) * ripple_radius,
+				surface_y + sin(angle) * ripple_radius * 0.14
+			))
+		var ripple_alpha: float = 0.32 * (1.0 - smoothstep(0.82, 1.0, progress))
+		draw_polyline(
+			ripple_points,
+			Color(pulse_color.r, pulse_color.g, pulse_color.b, ripple_alpha),
+			1.7,
+			true
+		)
 
 
 func _draw_surface_bubble_activity(rect: Rect2) -> void:
