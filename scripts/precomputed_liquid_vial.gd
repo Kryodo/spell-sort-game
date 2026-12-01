@@ -3343,6 +3343,10 @@ func _get_fully_sorted_essence(contents: Array) -> String:
 func _sync_completion_cork_state(animate: bool = true) -> void:
 	if not is_instance_valid(_completion_cork_layer):
 		return
+	_completion_cork_layer.call(
+		"set_preview_full",
+		_liquid_level >= float(CAPACITY) - 0.001
+	)
 	var essence: String = _get_fully_sorted_essence(_contents)
 	var completed: bool = not essence.is_empty()
 	var essence_color: Color = _palette.get(
@@ -3378,11 +3382,11 @@ func _advance_completion_awakening(delta: float) -> void:
 	if _completion_awaken_elapsed >= COMPLETION_AWAKEN_DURATION:
 		var completed_essence: String = _get_fully_sorted_essence(_contents)
 		if not completed_essence.is_empty() and is_instance_valid(_completion_cork_layer):
-			var seal_color: Color = _palette.get(
+			var cork_color: Color = _palette.get(
 				completed_essence,
 				Color(0.45, 0.78, 0.75, 1.0)
 			)
-			_completion_cork_layer.call("reveal_after_awakening", seal_color)
+			_completion_cork_layer.call("reveal_after_awakening", cork_color)
 		_reset_completion_awakening()
 		return
 	_queue_completion_dust_redraw()
