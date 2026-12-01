@@ -1,0 +1,418 @@
+extends Control
+
+const INSERT_DURATION := 0.56
+const EXTRACT_DURATION := 0.28
+const GLINT_DURATION := 0.28
+const RELEASE_SPARK_DURATION := 0.26
+const BOTTLE_CAPACITY := 4.0
+
+var _bottle: Control
+var _completed: bool = false
+var _essence_color: Color = Color(0.45, 0.78, 0.75, 1.0)
+
+var _progress: float = 0.0
+var _start_progress: float = 0.0
+var _target_progress: float = 0.0
+var _animation_elapsed: float = 0.0
+var _animation_duration: float = 0.0
+var _animating: bool = false
+
+var _glint_elapsed: float = 0.0
+var _glint_active: bool = false
+var _release_spark_elapsed: float = 0.0
+var _release_spark_active: bool = false
+var _preview_full: bool = true
+
+
+func configure(bottle: Control) -> void:
+	_bottle = bottle
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	z_index = 4
+	set_process(false)
+
+
+func set_completion_state(
+	completed: bool,
+	essence_color: Color,
+	animate: bool = true
+) -> void:
+	_essence_color = essence_color
+	_preview_full = true
+	if not animate:
+		_completed = completed
+		_progress = 1.0 if completed else 0.0
+		_start_progress = _progress
+		_target_progress = _progress
+		_animating = false
+		_glint_active = false
+		_release_spark_active = false
+		set_process(false)
+		queue_redraw()
+		return
+
+	if completed == _completed:
+		if completed:
+			queue_redraw()
+		return
+
+	_completed = completed
+	if completed:
+		_release_spark_active = false
+		_animate_to(1.0, INSERT_DURATION, true)
+	else:
+		_start_release_sparks()
+		if _animating and is_zero_approx(_target_progress):
+			queue_redraw()
+		else:
+			_animate_to(0.0, EXTRACT_DURATION, false)
+
+
+func set_preview_full(is_full: bool) -> void:
+	if is_full == _preview_full:
+		return
+	_preview_full = is_full
+
+	if not is_full:
+		if _progress > 0.001:
+			_start_release_sparks()
+			_animate_to(0.0, EXTRACT_DURATION, false)
+	elif _completed and _progress < 0.999 and not _animating:
+		_release_spark_active = false
+		_animate_to(1.0, INSERT_DURATION, true)
+
+
+func prepare_for_awakening() -> void:
+	_progress = 0.0
+	_start_progress = 0.0
+	_target_progress = 0.0
+	_animating = false
+	_glint_active = false
+	_release_spark_active = false
+	set_process(false)
+	queue_redraw()
+
+
+func reveal_after_awakening(essence_color: Color) -> void:
+	if not _completed:
+		return
+	_essence_color = essence_color
+	_release_spark_active = false
+	_animate_to(1.0, INSERT_DURATION, true)
+
+
+func _start_release_sparks() -> void:
+	_release_spark_elapsed = 0.0
+	_release_spark_active = true
+
+
+func _animate_to(target: float, duration: float, play_glint: bool) -> void:
+	_start_progress = _progress
+	_target_progress = target
+	_animation_elapsed = 0.0
+	_animation_duration = maxf(0.001, duration)
+	_animating = not is_equal_approx(_start_progress, _target_progress)
+	_glint_active = play_glint
+	# Delay the glint until the cork is almost seated.
+	_glint_elapsed = -duration * 0.72 if play_glint else GLINT_DURATION
+
+	if not _animating and not _glint_active and not _release_spark_active:
+		set_process(false)
+	else:
+		set_process(true)
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if _animating:
+		_animation_elapsed += delta
+		var amount: float = clampf(_animation_elapsed / _animation_duration, 0.0, 1.0)
+		var eased: float
+		if _target_progress > _start_progress:
+			eased = 1.0 - pow(1.0 - amount, 3.0)
+		else:
+			eased = amount * amount * (3.0 - 2.0 * amount)
+		_progress = lerpf(_start_progress, _target_progress, eased)
+		if amount >= 1.0:
+			_progress = _target_progress
+			_animating = false
+
+	if _glint_active:
+		_glint_elapsed += delta
+		if _glint_elapsed >= GLINT_DURATION:
+			_glint_elapsed = GLINT_DURATION
+			_glint_active = false
+
+	if _release_spark_active:
+		_release_spark_elapsed += delta
+		if _release_spark_elapsed >= RELEASE_SPARK_DURATION:
+			_release_spark_elapsed = RELEASE_SPARK_DURATION
+			_release_spark_active = false
+
+	if not _animating and not _glint_active and not _release_spark_active:
+		set_process(false)
+	queue_redraw()
+
+
+func _build_ellipse(
+	centre: Vector2,
+	radius_x: float,
+	radius_y: float,
+	start_angle: float = 0.0,
+	end_angle: float = TAU,
+	samples: int = 32
+) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for index in range(samples + 1):
+		var amount: float = float(index) / float(samples)
+		var angle: float = lerpf(start_angle, end_angle, amount)
+		points.append(
+			centre + Vector2(cos(angle) * radius_x, sin(angle) * radius_y)
+		)
+	return points
+
+
+func _draw_cork_grain(
+	start: Vector2,
+	finish: Vector2,
+	tint: Color,
+	width: float
+) -> void:
+	draw_line(start, finish, tint, width, true)
+
+
+func _draw_release_sparks(
+	mouth: Vector2,
+	radius_x: float,
+	scale_value: float
+) -> void:
+	if not _release_spark_active:
+		return
+	var amount: float = clampf(
+		_release_spark_elapsed / RELEASE_SPARK_DURATION,
+		0.0,
+		1.0
+	)
+	var fade: float = 1.0 - smoothstep(0.0, 1.0, amount)
+	for spark_index in range(5):
+		var angle: float = -PI * 0.88 + float(spark_index) * PI * 0.44
+		var direction := Vector2(cos(angle), sin(angle))
+		var distance: float = radius_x * (0.78 + amount * 0.65)
+		var position := mouth + Vector2(
+			direction.x * distance,
+			direction.y * distance * 0.62 - amount * 2.0 * scale_value
+		)
+		var radius: float = (0.8 + float(spark_index % 3) * 0.25) * scale_value
+		draw_circle(
+			position,
+			radius * 2.2,
+			Color(1.0, 0.77, 0.48, 0.18 * fade)
+		)
+		draw_circle(
+			position,
+			radius,
+			Color(1.0, 0.91, 0.72, 0.86 * fade)
+		)
+
+
+func _draw_cork(
+	mouth: Vector2,
+	head_half_width: float,
+	stem_half_width: float,
+	scale_value: float
+) -> void:
+	var insertion: float = smoothstep(0.0, 0.78, _progress)
+	var bounce_progress: float = clampf((_progress - 0.78) / 0.22, 0.0, 1.0)
+	var bounce: float = sin(bounce_progress * PI)
+	var lift: float = lerpf(-13.5, 0.0, insertion) - bounce * 1.35
+	var rotation: float = lerpf(-0.115, 0.0, insertion)
+	if not _completed and _progress < 0.98:
+		rotation += (1.0 - _progress) * 0.045
+
+	var vertical_compression: float = 1.0 - bounce * 0.055
+	draw_set_transform(
+		mouth + Vector2(0.0, lift),
+		rotation,
+		Vector2(1.0, vertical_compression)
+	)
+
+	var head_top_y := -12.8
+	var head_bottom_y := -0.6
+	var head_top_depth: float = maxf(2.7, head_half_width * 0.205)
+	var head_bottom_half_width: float = head_half_width * 0.96
+	var stem_bottom_y := 8.5
+
+	# The narrow stem is seated inside the neck; the front glass lip is drawn
+	# over this layer and naturally overlaps its lower edge.
+	var stem := PackedVector2Array([
+		Vector2(-stem_half_width * 0.88, -2.4),
+		Vector2(-stem_half_width * 0.74, 3.1),
+		Vector2(-stem_half_width * 0.62, stem_bottom_y),
+		Vector2(stem_half_width * 0.58, stem_bottom_y),
+		Vector2(stem_half_width * 0.76, 3.1),
+		Vector2(stem_half_width * 0.90, -2.4)
+	])
+	draw_colored_polygon(stem, Color("#99663d"))
+	draw_colored_polygon(
+		PackedVector2Array([
+			Vector2(stem_half_width * 0.28, -2.0),
+			Vector2(stem_half_width * 0.53, -1.8),
+			Vector2(stem_half_width * 0.43, 7.3),
+			Vector2(stem_half_width * 0.22, 7.8)
+		]),
+		Color(0.35, 0.20, 0.12, 0.30)
+	)
+	_cork_grain(
+		Vector2(-stem_half_width * 0.42, 0.5),
+		Vector2(-stem_half_width * 0.34, 6.7),
+		Color(0.93, 0.75, 0.51, 0.30),
+		maxf(0.6, 0.8 * scale_value)
+	)
+
+	# Rounded, slightly tapered head with an elliptical top surface.
+	var head := PackedVector2Array()
+	for index in range(17):
+		var amount: float = float(index) / 16.0
+		var angle: float = PI + PI * amount
+		head.append(
+			Vector2(
+				cos(angle) * head_half_width * 0.94,
+				head_top_y + sin(angle) * head_top_depth
+			)
+		)
+	head.append(Vector2(head_bottom_half_width, head_bottom_y))
+	head.append(Vector2(stem_half_width * 0.88, head_bottom_y + 1.6))
+	head.append(Vector2(-stem_half_width * 0.88, head_bottom_y + 1.6))
+	head.append(Vector2(-head_bottom_half_width, head_bottom_y))
+	draw_colored_polygon(head, Color("#bd8954"))
+
+	# Soft side shading gives the stopper a rounded wooden/cork body.
+	draw_colored_polygon(
+		PackedVector2Array([
+			Vector2(head_half_width * 0.30, head_top_y - 1.8),
+			Vector2(head_half_width * 0.91, head_top_y - 0.2),
+			Vector2(head_bottom_half_width, head_bottom_y),
+			Vector2(stem_half_width * 0.88, head_bottom_y + 1.6),
+			Vector2(stem_half_width * 0.24, head_bottom_y + 1.6)
+		]),
+		Color(0.36, 0.22, 0.13, 0.25)
+	)
+	draw_colored_polygon(
+		PackedVector2Array([
+			Vector2(-head_half_width * 0.72, head_top_y - 0.2),
+			Vector2(-head_half_width * 0.39, head_top_y - 1.8),
+			Vector2(-head_half_width * 0.32, head_bottom_y - 0.6),
+			Vector2(-head_half_width * 0.55, head_bottom_y - 0.4)
+		]),
+		Color(0.96, 0.79, 0.56, 0.34)
+	)
+
+	var top_cap := _build_ellipse(
+		Vector2(0.0, head_top_y),
+		head_half_width * 0.94,
+		head_top_depth,
+		0.0,
+		TAU,
+		32
+	)
+	draw_colored_polygon(top_cap, Color("#d6ad76"))
+	draw_polyline(
+		top_cap,
+		Color(0.48, 0.30, 0.18, 0.54),
+		maxf(0.65, 0.85 * scale_value),
+		true
+	)
+
+	# Fine, irregular grain marks keep the cork from reading as a flat icon.
+	_cork_grain(
+		Vector2(-head_half_width * 0.53, -8.2),
+		Vector2(-head_half_width * 0.46, -3.4),
+		Color(0.50, 0.31, 0.18, 0.43),
+		maxf(0.65, 0.8 * scale_value)
+	)
+	_cork_grain(
+		Vector2(-head_half_width * 0.15, -7.8),
+		Vector2(-head_half_width * 0.10, -2.8),
+		Color(0.97, 0.81, 0.59, 0.35),
+		maxf(0.6, 0.7 * scale_value)
+	)
+	_cork_grain(
+		Vector2(head_half_width * 0.49, -8.7),
+		Vector2(head_half_width * 0.43, -4.1),
+		Color(0.47, 0.29, 0.17, 0.38),
+		maxf(0.65, 0.8 * scale_value)
+	)
+	draw_circle(
+		Vector2(-head_half_width * 0.23, -10.8),
+		0.72 * scale_value,
+		Color(0.48, 0.30, 0.18, 0.42)
+	)
+	draw_circle(
+		Vector2(head_half_width * 0.32, -6.1),
+		0.58 * scale_value,
+		Color(0.98, 0.82, 0.60, 0.38)
+	)
+
+	# A very short contact shadow makes the seated stopper feel nestled in
+	# the opening instead of hovering above the glass.
+	draw_line(
+		Vector2(-stem_half_width * 0.83, -1.8),
+		Vector2(stem_half_width * 0.83, -1.8),
+		Color(0.31, 0.20, 0.13, 0.54),
+		maxf(0.8, 1.0 * scale_value),
+		true
+	)
+
+	if _glint_active and _glint_elapsed >= 0.0 and _progress > 0.72:
+		var glint_amount: float = clampf(_glint_elapsed / GLINT_DURATION, 0.0, 1.0)
+		var glint_fade: float = (
+			smoothstep(0.0, 0.12, glint_amount)
+			* (1.0 - smoothstep(0.58, 1.0, glint_amount))
+		)
+		var glint_x: float = lerpf(
+			-head_half_width * 0.62,
+			head_half_width * 0.62,
+			smoothstep(0.08, 0.92, glint_amount)
+		)
+		var glint_position := Vector2(glint_x, head_top_y - 1.6)
+		draw_line(
+			glint_position + Vector2(-2.6, 0.0) * scale_value,
+			glint_position + Vector2(2.6, 0.0) * scale_value,
+			Color(1.0, 0.96, 0.83, 0.78 * glint_fade),
+			maxf(0.75, 0.95 * scale_value),
+			true
+		)
+		draw_line(
+			glint_position + Vector2(0.0, -1.8) * scale_value,
+			glint_position + Vector2(0.0, 1.8) * scale_value,
+			Color(1.0, 0.96, 0.83, 0.78 * glint_fade),
+			maxf(0.75, 0.95 * scale_value),
+			true
+		)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
+
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw() -> void:
+	if not is_instance_valid(_bottle):
+		return
+	if _progress <= 0.001 and not _release_spark_active:
+		return
+
+	var vessel_rect: Rect2 = _bottle.call("_get_vessel_rect")
+	if vessel_rect.size.x <= 0.0 or vessel_rect.size.y <= 0.0:
+		return
+
+	var mouth: Vector2 = _bottle.call("get_mouth_local")
+	var mouth_profile: Vector2 = _bottle.call("_get_profile_at", 0.025)
+	var scale_value: float = clampf(vessel_rect.size.x / 160.0, 0.62, 1.15)
+	var opening_radius: float = vessel_rect.size.x * mouth_profile.y * 1.16 * 0.72
+	var head_half_width: float = maxf(7.5, opening_radius * 1.04)
+	var stem_half_width: float = maxf(5.5, opening_radius * 0.66)
+
+	if _progress > 0.001:
+		_draw_cork(mouth, head_half_width, stem_half_width, scale_value)
+
+	_draw_release_sparks(mouth, opening_radius, scale_value)
