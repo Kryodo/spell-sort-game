@@ -8,11 +8,196 @@ const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 	"res://shaders/test_tube_precomputed_surface.gdshader"
 )
 const REFERENCE_AREA_CURVE_SAMPLES := 48
-const COMPLETION_AWAKEN_DURATION := 1.82
+const COMPLETION_AWAKEN_DURATION := 2.10
+
+class CompletionDustLayer extends Control:
+	const MOTE_COUNT := 30
+	const GOLDEN_ANGLE := 2.39996323
+	const ORBIT_TURNS := 1.34
+	const RISE_DURATION := 1.46
+
+	var _bottle: Control
+	var _front_pass: bool = false
+
+	func configure(bottle: Control, front_pass: bool) -> void:
+		_bottle = bottle
+		_front_pass = front_pass
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		z_index = 3 if front_pass else 0
+		set_process(false)
+
+	func _draw() -> void:
+		if not is_instance_valid(_bottle):
+			return
+		if not bool(_bottle.get("_completion_awaken_active")):
+			return
+
+		var elapsed: float = float(_bottle.get("_completion_awaken_elapsed"))
+		var essence_color: Color = _bottle.get("_completion_awaken_color")
+		var rect: Rect2 = _bottle.call("_get_vessel_rect")
+		if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+			return
+
+		var scale_value: float = clampf(rect.size.x / 160.0, 0.62, 1.15)
+		var overall_fade: float = smoothstep(0.0, 0.12, elapsed) * (
+			1.0 - smoothstep(1.82, 2.10, elapsed)
+		)
+		if overall_fade <= 0.001:
+			return
+
+		var champagne := essence_color.lerp(Color(1.0, 0.93, 0.77, 1.0), 0.54)
+		var gold := Color(1.0, 0.78, 0.46, 1.0)
+		var centre_x: float = rect.get_center().x
+
+		for mote_index in range(MOTE_COUNT):
+			var phase: float = float(mote_index) * GOLDEN_ANGLE
+			var birth_phase: float = fposmod(float(mote_index) * 0.6180339, 1.0)
+			var birth_time: float = birth_phase * 0.43
+			var particle_age: float = elapsed - birth_time
+			if particle_age < 0.0 or particle_age > RISE_DURATION:
+				continue
+
+			var travel: float = clampf(particle_age / RISE_DURATION, 0.0, 1.0)
+			var rise: float = smoothstep(0.0, 1.0, travel)
+			var normalized_y: float = lerpf(0.915, 0.075, rise)
+			var profile: Vector2 = _bottle.call("_get_profile_at", normalized_y)
+			var glass_half_width: float = rect.size.x * profile.y
+			var orbit_radius: float = maxf(2.0, glass_half_width + 1.15 * scale_value)
+
+			var orbit_angle: float = (
+				phase
+				+ rise * TAU * ORBIT_TURNS
+				+ 0.13 * sin(rise * TAU * 1.6 + phase * 0.37)
+			)
+			var depth: float = cos(orbit_angle)
+			var side_offset: float = sin(orbit_angle) * orbit_radius
+			var exit_spread: float = smoothstep(0.82, 1.0, rise) * sin(phase * 1.7) * 3.2 * scale_value
+			var mote_position := Vector2(
+				centre_x + side_offset + exit_spread,
+				rect.position.y + rect.size.y * normalized_y
+					+ sin(orbit_angle * 1.4 + phase) * 0.85 * scale_value
+			)
+
+			var depth_visibility: float
+			if _front_pass:
+				depth_visibility = smoothstep(-0.26, 0.24, depth)
+			else:
+				depth_visibility = 1.0 - smoothstep(-0.24, 0.26, depth)
+			if depth_visibility <= 0.002:
+				continue
+
+			var rise_fade: float = smoothstep(0.015, 0.13, rise) * (
+				1.0 - smoothstep(0.86, 1.0, rise)
+			)
+			var particle_fade: float = rise_fade * overall_fade * depth_visibility
+			if not _front_pass:
+				particle_fade *= 0.42
+			if particle_fade <= 0.001:
+				continue
+
+			var size_wave: float = 0.5 + 0.5 * sin(phase * 2.13 + 0.8)
+			var particle_radius: float = (0.76 + size_wave * 0.82) * scale_value
+			var mote_color: Color = champagne
+			if mote_index % 6 == 0:
+				mote_color = gold
+			elif mote_index % 3 == 0:
+				mote_color = essence_color.lerp(champagne, 0.30)
+
+			var halo_alpha: float = 0.18 * particle_fade
+			var core_alpha: float = 0.88 * particle_fade
+			draw_circle(
+				mote_position,
+				particle_radius * 3.1,
+				Color(mote_color.r, mote_color.g, mote_color.b, halo_alpha)
+			)
+			draw_circle(
+				mote_position,
+				particle_radius,
+				Color(mote_color.r, mote_color.g, mote_color.b, core_alpha)
+			)
+
+			# Tiny directional flecks add motion without joining into a ribbon.
+			if mote_index % 3 == 0:
+				var travel_tangent := Vector2(
+					cos(orbit_angle) * 0.72,
+					-0.64
+				).normalized()
+				var streak_length: float = (2.0 + size_wave * 1.8) * scale_value
+				var streak_color := Color(
+					mote_color.r,
+					mote_color.g,
+					mote_color.b,
+					0.26 * particle_fade
+				)
+				draw_line(
+					mote_position - travel_tangent * streak_length * 0.5,
+					mote_position + travel_tangent * streak_length * 0.5,
+					streak_color,
+					maxf(0.65, 0.85 * scale_value),
+					true
+				)
+
+			# Short glints catch the actual glass edge as a mote crosses the front.
+			if _front_pass and absf(sin(orbit_angle)) > 0.72:
+				var glint_pulse: float = pow(
+					maxf(0.0, sin(elapsed * 12.0 + phase)),
+					5.0
+				)
+				if glint_pulse > 0.20:
+					var edge_x: float = centre_x + signf(sin(orbit_angle)) * (
+						glass_half_width - 1.1 * scale_value
+					)
+					var glint_position := Vector2(edge_x, mote_position.y)
+					var glint_color := Color(
+						1.0,
+						0.96,
+						0.82,
+						0.42 * glint_pulse * particle_fade
+					)
+					draw_line(
+						glint_position + Vector2(-1.4, -2.8) * scale_value,
+						glint_position + Vector2(1.4, 2.8) * scale_value,
+						glint_color,
+						maxf(0.7, scale_value),
+						true
+					)
+
+			# A few motes briefly twinkle, staying particle-sized rather than
+			# becoming a large detached star at the bottle mouth.
+			if _front_pass and mote_index % 9 == 0:
+				var twinkle: float = pow(
+					maxf(0.0, sin(elapsed * 14.0 + phase * 1.4)),
+					7.0
+				)
+				if twinkle > 0.42:
+					var ray: float = (1.8 + twinkle * 1.7) * scale_value
+					var sparkle_color := Color(
+						1.0,
+						0.98,
+						0.88,
+						0.64 * twinkle * particle_fade
+					)
+					draw_line(
+						mote_position - Vector2(ray, 0.0),
+						mote_position + Vector2(ray, 0.0),
+						sparkle_color,
+						0.8,
+						true
+					)
+					draw_line(
+						mote_position - Vector2(0.0, ray),
+						mote_position + Vector2(0.0, ray),
+						sparkle_color,
+						0.8,
+						true
+					)
 
 var _completion_awaken_active: bool = false
 var _completion_awaken_elapsed: float = 0.0
 var _completion_awaken_color: Color = Color.WHITE
+var _completion_dust_back: Control
+var _completion_dust_front: Control
 
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
@@ -55,6 +240,17 @@ var _active_surface_solver_context: Dictionary = {}
 func _ready() -> void:
 	super._ready()
 
+	_completion_dust_back = CompletionDustLayer.new()
+	_completion_dust_back.name = "CompletionDustBehindGlass"
+	_completion_dust_back.call("configure", self, false)
+	_artwork_transform.add_child(_completion_dust_back)
+	_artwork_transform.move_child(_completion_dust_back, 0)
+
+	_completion_dust_front = CompletionDustLayer.new()
+	_completion_dust_front.name = "CompletionDustInFrontOfGlass"
+	_completion_dust_front.call("configure", self, true)
+	_artwork_transform.add_child(_completion_dust_front)
+
 	_liquid_mesh_layer = MeshInstance2D.new()
 	_liquid_mesh_layer.name = "PrecomputedLiquidMesh"
 	_liquid_mesh_layer.z_index = 0
@@ -62,7 +258,6 @@ func _ready() -> void:
 
 	_liquid_mesh_material = ShaderMaterial.new()
 	_liquid_mesh_material.shader = PRECOMPUTED_SURFACE_SHADER
-	_liquid_mesh_material.set_shader_parameter("completion_state", Vector4.ZERO)
 	_liquid_mesh_layer.material = _liquid_mesh_material
 	add_child(_liquid_mesh_layer)
 
@@ -661,7 +856,7 @@ func play_completion_awakening(essence_color: Color) -> void:
 	_completion_awaken_active = true
 	_completion_awaken_elapsed = 0.0
 	_completion_awaken_color = essence_color
-	_write_completion_awakening_shader_state()
+	_queue_completion_dust_redraw()
 
 
 func _advance_completion_awakening(delta: float) -> void:
@@ -671,29 +866,20 @@ func _advance_completion_awakening(delta: float) -> void:
 	if _completion_awaken_elapsed >= COMPLETION_AWAKEN_DURATION:
 		_reset_completion_awakening()
 		return
-	_write_completion_awakening_shader_state()
+	_queue_completion_dust_redraw()
 
 
 func _reset_completion_awakening() -> void:
 	_completion_awaken_active = false
 	_completion_awaken_elapsed = 0.0
-	if is_instance_valid(_liquid_mesh_material):
-		_liquid_mesh_material.set_shader_parameter("completion_state", Vector4.ZERO)
+	_queue_completion_dust_redraw()
 
 
-func _write_completion_awakening_shader_state() -> void:
-	if not is_instance_valid(_liquid_mesh_material):
-		return
-	var rect: Rect2 = _get_vessel_rect()
-	_liquid_mesh_material.set_shader_parameter("completion_color", _completion_awaken_color)
-	_liquid_mesh_material.set_shader_parameter(
-		"completion_rect",
-		Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y)
-	)
-	_liquid_mesh_material.set_shader_parameter(
-		"completion_state",
-		Vector4(1.0, _completion_awaken_elapsed, COMPLETION_AWAKEN_DURATION, 1.0)
-	)
+func _queue_completion_dust_redraw() -> void:
+	if is_instance_valid(_completion_dust_back):
+		_completion_dust_back.queue_redraw()
+	if is_instance_valid(_completion_dust_front):
+		_completion_dust_front.queue_redraw()
 
 
 func _should_redraw_liquid_each_frame() -> bool:

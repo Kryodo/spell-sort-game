@@ -6,9 +6,6 @@ uniform vec4 liquid_state = vec4(0.0, 0.18, 0.0, 1.0);
 uniform vec4 pour_state = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec2 pour_surface_center = vec2(0.0, 0.0);
 uniform vec2 pour_surface_radii = vec2(1.0, 1.0);
-uniform vec4 completion_state = vec4(0.0, 0.0, 1.82, 0.0);
-uniform vec4 completion_color = vec4(1.0);
-uniform vec4 completion_rect = vec4(0.0, 0.0, 1.0, 1.0);
 
 float get_pour_mound_height(float normalized_x) {
 	float left_t = smoothstep(-0.68, -0.52, normalized_x);
@@ -23,7 +20,6 @@ float get_pour_mound_height(float normalized_x) {
 }
 
 varying float splash_particle_alpha;
-varying vec2 liquid_local_position;
 
 void vertex() {
 	splash_particle_alpha = 1.0;
@@ -135,97 +131,9 @@ void vertex() {
 		float wave_two = sin(liquid_state.x * 1.37 - normalized_x * 6.3) * secondary_wave;
 		float wave_offset = (wave_one + wave_two) * edge_envelope * 0.20;
 		VERTEX += surface_normal * wave_offset;
-
-		// The completion ring expands across the same elliptical meniscus.
-		// It deforms the liquid surface itself rather than drawing a ring sprite.
-		if (completion_state.x > 0.001 && UV.y < 1.0) {
-			float completion_progress = clamp(
-				completion_state.y / max(completion_state.z, 0.001),
-				0.0,
-				1.0
-			);
-			float ripple_envelope = smoothstep(0.66, 0.76, completion_progress)
-				* (1.0 - smoothstep(0.94, 1.0, completion_progress));
-			float ripple_progress = smoothstep(0.70, 0.97, completion_progress);
-			float ripple_radius = mix(0.025, 0.94, ripple_progress);
-			float radial_position = abs(normalized_x);
-			float crest = exp(-pow((radial_position - ripple_radius) / 0.085, 2.0));
-			float trailing_trough = exp(-pow(
-				(radial_position - ripple_radius + 0.11) / 0.072,
-				2.0
-			));
-			float completion_ripple = (
-				crest * 1.65 - trailing_trough * 0.34
-			) * ripple_envelope * completion_state.w;
-			VERTEX += surface_normal * completion_ripple;
-		}
 	}
-	liquid_local_position = VERTEX;
 }
 void fragment() {
 	COLOR = COLOR;
-
-	// The light front travels upward through the actual liquid volume.
-	// Fragment shading is naturally clipped to the precomputed liquid mesh.
-	if (completion_state.x > 0.001) {
-		vec2 local_uv = (
-			liquid_local_position - completion_rect.xy
-		) / max(completion_rect.zw, vec2(0.001));
-		float completion_progress = clamp(
-			completion_state.y / max(completion_state.z, 0.001),
-			0.0,
-			1.0
-		);
-		float travel = smoothstep(0.08, 0.76, completion_progress);
-		float front_y = mix(0.86, 0.20, travel);
-		float front_curve = sin(
-			(local_uv.x - 0.5) * TAU * 1.25 + completion_progress * 2.35
-		) * 0.022;
-		float front_distance = local_uv.y - (front_y + front_curve);
-		float front_core = exp(-pow(front_distance / 0.019, 2.0));
-		float front_halo = exp(-pow(front_distance / 0.074, 2.0));
-		float liquid_wake = exp(-pow(max(front_distance, 0.0) / 0.22, 2.0));
-		float moving_core_x = 0.5 + 0.12 * sin(completion_progress * TAU * 0.82);
-		float inner_bloom = exp(
-			-pow((local_uv.x - moving_core_x) / 0.20, 2.0)
-			-pow(front_distance / 0.16, 2.0)
-		);
-		float rise_envelope = smoothstep(0.02, 0.11, completion_progress)
-			* (1.0 - smoothstep(0.77, 0.96, completion_progress));
-		float body_energy = clamp(
-			(front_core * 0.52 + front_halo * 0.22 + liquid_wake * 0.075
-			+ inner_bloom * 0.13) * rise_envelope * completion_state.w,
-			0.0,
-			0.82
-		);
-		vec3 awakening_tint = mix(
-			completion_color.rgb,
-			vec3(1.0, 0.94, 0.80),
-			0.42
-		);
-		COLOR.rgb = mix(COLOR.rgb, awakening_tint, body_energy * 0.66);
-		COLOR.rgb = min(
-			COLOR.rgb * (1.0 + front_core * rise_envelope * 0.18),
-			vec3(1.0)
-		);
-
-		// Only the meniscus and its attached surface boundary carry this UV
-		// marker, so the final glint follows the expanding liquid ripple.
-		if (UV.y > 0.5 && UV.y < 1.0) {
-			float ripple_envelope = smoothstep(0.66, 0.76, completion_progress)
-				* (1.0 - smoothstep(0.94, 1.0, completion_progress));
-			float ripple_progress = smoothstep(0.70, 0.97, completion_progress);
-			float ripple_radius = mix(0.025, 0.94, ripple_progress);
-			float ripple_distance = abs(abs(UV.x) - ripple_radius);
-			float surface_glint = exp(-pow(ripple_distance / 0.095, 2.0))
-				* ripple_envelope * completion_state.w;
-			COLOR.rgb = mix(
-				COLOR.rgb,
-				awakening_tint,
-				surface_glint * 0.42
-			);
-		}
-	}
-
 	COLOR.a *= splash_particle_alpha;
 }
