@@ -237,8 +237,6 @@ var _completion_dust_front: Control
 
 var _completion_cork_layer: Control
 
-var _sound_controller: Node
-
 var _liquid_mesh_layer: MeshInstance2D
 
 var _active_liquid_mesh_layer: MeshInstance2D
@@ -369,10 +367,6 @@ func _ready() -> void:
 
 	_update_liquid_mesh_transform()
 
-
-
-func set_sound_controller(controller: Node) -> void:
-	_sound_controller = controller
 
 
 func setup(index: int, label: String, variant: int, palette: Dictionary, contents: Array) -> void:
@@ -3376,8 +3370,6 @@ func play_completion_awakening(essence_color: Color) -> void:
 	_completion_awaken_active = true
 	_completion_awaken_elapsed = 0.0
 	_completion_awaken_color = essence_color
-	if is_instance_valid(_sound_controller):
-		_sound_controller.call("start_awakening", get_instance_id())
 	_queue_completion_dust_redraw()
 	_wake_render_processing()
 
@@ -3395,15 +3387,13 @@ func _advance_completion_awakening(delta: float) -> void:
 				Color(0.45, 0.78, 0.75, 1.0)
 			)
 			_completion_cork_layer.call("reveal_after_awakening", cork_color)
-		_reset_completion_awakening(false)
+		_reset_completion_awakening()
 		return
 	_queue_completion_dust_redraw()
 
 
 
-func _reset_completion_awakening(stop_sound: bool = true) -> void:
-	if stop_sound and is_instance_valid(_sound_controller):
-		_sound_controller.call("stop_awakening", get_instance_id())
+func _reset_completion_awakening() -> void:
 	_completion_awaken_active = false
 	_completion_awaken_elapsed = 0.0
 	_queue_completion_dust_redraw()
