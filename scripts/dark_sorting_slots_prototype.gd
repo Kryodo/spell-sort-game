@@ -1658,6 +1658,22 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 		drop.visible = false
 	_splash_ring.visible = false
 
+	# The receiver is filled at the end of the stream. Start its celebration
+	# here; the source's return tween is only visual cleanup.
+	var target_was_fully_sorted: bool = _is_fully_sorted_bottle(bottle_contents[target_index])
+	var next_source: Array = bottle_contents[source_index].duplicate()
+	var next_target: Array = bottle_contents[target_index].duplicate()
+	for _layer_index in range(_pour_amount):
+		next_source.pop_back()
+		next_target.append(essence)
+	bottle_contents[source_index] = next_source
+	bottle_contents[target_index] = next_target
+	target.call("set_contents", next_target)
+	target.call("trigger_slosh", 0.22)
+	if not target_was_fully_sorted and _is_fully_sorted_bottle(next_target):
+		if is_instance_valid(_bottle_completion_effects):
+			_bottle_completion_effects.play_for_vial(target_index, essence)
+
 	var final_source_level: float = maxf(POUR_LOW_LEVEL, _pour_source_start - float(_pour_amount))
 	var final_pour_angle: float = _get_pour_angle_degrees_for_level(final_source_level)
 	var final_pour_pose := Vector2(
@@ -1677,22 +1693,8 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 		).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	await return_tween.finished
 
-	var target_was_fully_sorted: bool = _is_fully_sorted_bottle(bottle_contents[target_index])
-	var next_source: Array = bottle_contents[source_index].duplicate()
-	var next_target: Array = bottle_contents[target_index].duplicate()
-	for _layer_index in range(_pour_amount):
-		next_source.pop_back()
-		next_target.append(essence)
-	bottle_contents[source_index] = next_source
-	bottle_contents[target_index] = next_target
-
 	source.call("set_contents", next_source)
-	target.call("set_contents", next_target)
 	source.call("reset_motion")
-	target.call("trigger_slosh", 0.22)
-	if not target_was_fully_sorted and _is_fully_sorted_bottle(next_target):
-		if is_instance_valid(_bottle_completion_effects):
-			_bottle_completion_effects.play_for_vial(target_index, essence)
 	source.z_index = 2
 	target.call("set_feedback", false, false, false)
 

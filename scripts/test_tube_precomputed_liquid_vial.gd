@@ -8,15 +8,15 @@ const PRECOMPUTED_SURFACE_SHADER: Shader = preload(
 	"res://shaders/test_tube_precomputed_surface.gdshader"
 )
 const REFERENCE_AREA_CURVE_SAMPLES := 48
-const COMPLETION_AWAKEN_DURATION := 2.42
+const COMPLETION_AWAKEN_DURATION := 2.52
 
 class CompletionDustLayer extends Control:
-	const MOTE_COUNT := 34
-	const BURST_MOTE_COUNT := 12
-	const IGNITION_SPARK_COUNT := 7
-	const RISE_DURATION := 1.52
-	const BURST_START := 1.48
-	const BURST_DURATION := 0.68
+	const MOTE_COUNT := 42
+	const NECK_SWIRL_MOTE_COUNT := 16
+	const IGNITION_SPARK_COUNT := 9
+	const RISE_DURATION := 1.58
+	const NECK_SWIRL_START := 1.42
+	const NECK_SWIRL_DURATION := 1.05
 
 	var _bottle: Control
 	var _front_pass: bool = false
@@ -44,18 +44,18 @@ class CompletionDustLayer extends Control:
 			return
 		draw_circle(
 			position,
-			radius * 3.0,
-			Color(spark_color.r, spark_color.g, spark_color.b, 0.16 * alpha)
+			radius * 3.5,
+			Color(spark_color.r, spark_color.g, spark_color.b, 0.22 * alpha)
 		)
 		draw_circle(
 			position,
-			radius,
-			Color(spark_color.r, spark_color.g, spark_color.b, 0.92 * alpha)
+			radius * 1.05,
+			Color(spark_color.r, spark_color.g, spark_color.b, 0.98 * alpha)
 		)
 		draw_circle(
 			position,
-			maxf(0.55, radius * 0.36),
-			Color(1.0, 0.98, 0.88, 0.72 * alpha)
+			maxf(0.65, radius * 0.32),
+			Color(1.0, 0.98, 0.88, 0.82 * alpha)
 		)
 
 	func _draw() -> void:
@@ -71,7 +71,7 @@ class CompletionDustLayer extends Control:
 			return
 
 		var scale_value: float = clampf(rect.size.x / 160.0, 0.62, 1.15)
-		var finale_fade: float = 1.0 - smoothstep(2.12, 2.42, elapsed)
+		var finale_fade: float = 1.0 - smoothstep(2.26, 2.52, elapsed)
 		if finale_fade <= 0.001:
 			return
 
@@ -87,7 +87,7 @@ class CompletionDustLayer extends Control:
 			var ignition_progress: float = clampf(elapsed / 0.38, 0.0, 1.0)
 			var ignition_ease: float = 1.0 - pow(1.0 - ignition_progress, 2.2)
 			var ignition_fade: float = 1.0 - smoothstep(0.18, 1.0, ignition_progress)
-			var ignition_radius: float = (3.0 + ignition_ease * 11.0) * scale_value
+			var ignition_radius: float = (3.8 + ignition_ease * 13.0) * scale_value
 			draw_circle(
 				base_point,
 				ignition_radius * 0.72,
@@ -104,7 +104,7 @@ class CompletionDustLayer extends Control:
 					+ _seed(spark_index, 2.7) * 0.38
 				)
 				var spark_distance: float = (
-					4.0 + ignition_ease * (7.0 + _seed(spark_index, 4.1) * 10.0)
+					5.0 + ignition_ease * (9.0 + _seed(spark_index, 4.1) * 11.0)
 				) * scale_value
 				var spark_position := base_point + Vector2(
 					cos(spark_angle) * spark_distance,
@@ -112,7 +112,7 @@ class CompletionDustLayer extends Control:
 				)
 				var spark_alpha: float = ignition_fade * finale_fade
 				var spark_color: Color = gold if spark_index % 3 == 0 else bright_essence
-				var spark_radius: float = (0.85 + _seed(spark_index, 6.4) * 0.7) * scale_value
+				var spark_radius: float = (1.0 + _seed(spark_index, 6.4) * 0.8) * scale_value
 				_draw_soft_spark(
 					spark_position,
 					spark_radius,
@@ -194,13 +194,13 @@ class CompletionDustLayer extends Control:
 				* depth_visibility
 			)
 			if not _front_pass:
-				particle_fade *= 0.32
+				particle_fade *= 0.38
 			if particle_fade <= 0.001:
 				continue
 
 			var is_leader: bool = mote_index % 7 == 0
 			var particle_radius: float = (
-				0.76 + seed_c * 1.28 + (0.72 if is_leader else 0.0)
+				0.92 + seed_c * 1.42 + (0.92 if is_leader else 0.0)
 			) * scale_value
 			var mote_color: Color = essence_color.lerp(champagne, 0.26 + seed_b * 0.24)
 			if mote_index % 8 == 0:
@@ -222,12 +222,12 @@ class CompletionDustLayer extends Control:
 					cos(orbit_angle) * spin_direction * 0.74 + loop_amount * 0.18,
 					-1.0
 				).normalized()
-				var tail_length: float = (2.4 + seed_b * 4.8) * scale_value
+				var tail_length: float = (3.0 + seed_b * 5.2) * scale_value
 				var tail_color := Color(
 					mote_color.r,
 					mote_color.g,
 					mote_color.b,
-					0.42 * particle_fade
+					0.48 * particle_fade
 				)
 				draw_line(
 					mote_position - tangent * tail_length,
@@ -262,7 +262,7 @@ class CompletionDustLayer extends Control:
 					maxf(0.0, sin(elapsed * (11.0 + seed_c * 5.0) + phase * 1.3)),
 					8.0
 				)
-				if twinkle > 0.56:
+				if twinkle > 0.50:
 					var ray_length: float = (2.0 + twinkle * 2.6) * scale_value
 					var ray_direction := Vector2(
 						cos(phase + elapsed * 1.4),
@@ -289,82 +289,90 @@ class CompletionDustLayer extends Control:
 						true
 					)
 
-		# At the neck, the rising swarm releases into a compact, bright burst.
+		# The swarm gathers into a small essence eddy at the neck instead of
+		# exploding outward. Its motes circle once or twice, then drift upward
+		# as the glow gently dissolves.
 		if _front_pass:
-			var burst_progress: float = clampf(
-				(elapsed - BURST_START) / BURST_DURATION,
+			var swirl_progress: float = clampf(
+				(elapsed - NECK_SWIRL_START) / NECK_SWIRL_DURATION,
 				0.0,
 				1.0
 			)
-			if elapsed >= BURST_START and burst_progress < 1.0:
-				var burst_ease: float = 1.0 - pow(1.0 - burst_progress, 2.0)
-				var burst_fade: float = (
-					smoothstep(0.0, 0.09, burst_progress)
-					* (1.0 - smoothstep(0.70, 1.0, burst_progress))
+			if elapsed >= NECK_SWIRL_START and swirl_progress < 1.0:
+				var swirl_ease: float = smoothstep(0.0, 1.0, swirl_progress)
+				var swirl_fade: float = (
+					smoothstep(0.0, 0.08, swirl_progress)
+					* (1.0 - smoothstep(0.78, 1.0, swirl_progress))
 					* finale_fade
 				)
-				var flash: float = (
-					smoothstep(0.0, 0.10, burst_progress)
-					* (1.0 - smoothstep(0.16, 0.40, burst_progress))
+				var gathered_glow: float = pow(maxf(0.0, sin(PI * swirl_progress)), 1.35)
+				var glow_center: Vector2 = neck_point + Vector2(0.0, -2.0 * scale_value)
+				draw_circle(
+					glow_center,
+					(5.0 + gathered_glow * 5.5) * scale_value,
+					Color(
+						bright_essence.r,
+						bright_essence.g,
+						bright_essence.b,
+						0.12 * gathered_glow * swirl_fade
+					)
 				)
-				if flash > 0.001:
-					draw_circle(
-						neck_point,
-						(5.0 + flash * 8.0) * scale_value,
-						Color(
-							bright_essence.r,
-							bright_essence.g,
-							bright_essence.b,
-							0.14 * flash
-						)
-					)
-					draw_circle(
-						neck_point,
-						(1.5 + flash * 1.6) * scale_value,
-						Color(1.0, 0.99, 0.91, 0.88 * flash)
-					)
 
-				for burst_index in range(BURST_MOTE_COUNT):
-					var burst_seed: float = _seed(burst_index, 13.7)
-					var burst_angle: float = (
-						TAU * float(burst_index) / float(BURST_MOTE_COUNT)
-						+ (burst_seed - 0.5) * 0.52
+				for swirl_index in range(NECK_SWIRL_MOTE_COUNT):
+					var swirl_seed: float = _seed(swirl_index, 17.3)
+					var swirl_variation: float = _seed(swirl_index, 21.9)
+					var swirl_phase: float = swirl_seed * TAU
+					var swirl_direction: float = -1.0 if swirl_index % 5 == 0 else 1.0
+					var rotations: float = lerpf(0.88, 1.52, swirl_variation)
+					var swirl_angle: float = (
+						swirl_phase
+						+ swirl_direction * TAU * rotations * swirl_ease
+						+ sin(swirl_progress * TAU + swirl_phase) * 0.16
 					)
-					var burst_direction := Vector2(cos(burst_angle), sin(burst_angle) * 0.78)
-					var burst_distance: float = (
-						4.0 + burst_ease * (13.0 + burst_seed * 13.0)
+					var orbit_radius: float = (
+						2.8
+						+ swirl_variation * 5.8
+						+ sin(swirl_progress * TAU + swirl_phase) * 1.15
 					) * scale_value
-					var curl: Vector2 = Vector2(
-						sin(burst_progress * TAU + burst_seed * TAU) * 2.8,
-						cos(burst_progress * TAU + burst_seed * TAU) * 1.8
-					) * scale_value
-					var burst_position: Vector2 = (
-						neck_point + burst_direction * burst_distance + curl
+					var release: float = smoothstep(0.48, 1.0, swirl_progress)
+					var upward_drift: float = (7.0 + swirl_seed * 10.0) * swirl_ease * scale_value
+					var sideways_drift: float = (
+						signf(cos(swirl_phase)) * (2.0 + swirl_variation * 4.5)
+						* release * scale_value
 					)
-					var burst_color: Color = (
-						gold if burst_index % 4 == 0 else bright_essence.lerp(champagne, burst_seed * 0.32)
+					var swirl_position := Vector2(
+						neck_point.x + cos(swirl_angle) * orbit_radius + sideways_drift,
+						neck_point.y + sin(swirl_angle) * orbit_radius * 0.34 - upward_drift
 					)
-					var burst_radius: float = (
-						0.92 + burst_seed * 1.35 + (0.45 if burst_index % 5 == 0 else 0.0)
+					var swirl_alpha: float = swirl_fade * (0.64 + swirl_variation * 0.36)
+					var swirl_color: Color = gold if swirl_index % 6 == 0 else bright_essence.lerp(champagne, swirl_variation * 0.30)
+					var swirl_radius: float = (
+						1.0 + swirl_seed * 1.2
+						+ (0.45 if swirl_index % 5 == 1 else 0.0)
 					) * scale_value
 					_draw_soft_spark(
-						burst_position,
-						burst_radius,
-						burst_color,
-						burst_fade,
+						swirl_position,
+						swirl_radius,
+						swirl_color,
+						swirl_alpha,
 						scale_value
 					)
-					var burst_tail: float = (2.0 + burst_seed * 3.6) * scale_value
+
+					var tangent := Vector2(
+						-sin(swirl_angle) * swirl_direction,
+						cos(swirl_angle) * 0.34 - 0.38
+					).normalized()
+					var swirl_tail: float = (3.2 + swirl_variation * 3.4) * scale_value
 					draw_line(
-						burst_position - burst_direction * burst_tail,
-						burst_position,
+						swirl_position - tangent * swirl_tail,
+						swirl_position,
 						Color(
-							burst_color.r,
-							burst_color.g,
-							burst_color.b,
-							0.38 * burst_fade
+							swirl_color.r,
+							swirl_color.g,
+							swirl_color.b,
+							0.46 * swirl_alpha
 						),
-						maxf(0.7, scale_value),
+						maxf(0.75, 0.9 * scale_value),
 						true
 					)
 
