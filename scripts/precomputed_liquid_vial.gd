@@ -372,8 +372,8 @@ func setup(index: int, label: String, variant: int, palette: Dictionary, content
 	queue_redraw()
 
 
-    # Numbers are useful while debugging, but they are not part of the vessel's
-    # fantasy identity or the player's sorting decision.
+	# Numbers are useful while debugging, but they are not part of the vessel's
+	# fantasy identity or the player's sorting decision.
 
 
 	_invalidate_liquid_geometry()
@@ -466,21 +466,21 @@ func set_drag_motion(active: bool) -> void:
 
 func set_pose(pose: Vector2) -> void:
 	_wake_render_processing()
-    _pose_target = Vector2(
-        clampf(pose.x, 0.0, 32.0),
-        clampf(pose.y, -2.05, 2.05)
-    )
+	_pose_target = Vector2(
+		clampf(pose.x, 0.0, 32.0),
+		clampf(pose.y, -2.05, 2.05)
+	)
 
 
 
 func get_pose() -> Vector2:
-    return Vector2(_lift, _tilt)
+	return Vector2(_lift, _tilt)
 
 
 
 func set_draw_scale(value: float) -> void:
 	_wake_render_processing()
-    _scale_target = clampf(value, 0.88, 1.08)
+	_scale_target = clampf(value, 0.88, 1.08)
 
 
 
@@ -502,10 +502,10 @@ func reset_motion() -> void:
 	_surface_activity = 0.0
 	queue_redraw()
 
-    _pose_target = Vector2.ZERO
-    _pose_velocity = Vector2.ZERO
-    _scale_target = 1.0
-    _scale_velocity = 0.0
+	_pose_target = Vector2.ZERO
+	_pose_velocity = Vector2.ZERO
+	_scale_target = 1.0
+	_scale_velocity = 0.0
 
 
 
@@ -594,27 +594,27 @@ func is_pointer_over_mouth(pointer_local: Vector2) -> bool:
 
 
 func _process(delta: float) -> void:
-    var previous_tilt: float = _tilt
+	var previous_tilt: float = _tilt
 
-    # Critically damped pose response gives the vessel a little mass.
-    var lift_omega: float = 25.0
-    var tilt_omega: float = 19.0
-    _pose_velocity.x += (
-        (_pose_target.x - _lift) * lift_omega * lift_omega
-        - 2.0 * lift_omega * _pose_velocity.x
-    ) * delta
-    _pose_velocity.y += (
-        (_pose_target.y - _tilt) * tilt_omega * tilt_omega
-        - 2.0 * tilt_omega * _pose_velocity.y
-    ) * delta
+	# Critically damped pose response gives the vessel a little mass.
+	var lift_omega: float = 25.0
+	var tilt_omega: float = 19.0
+	_pose_velocity.x += (
+		(_pose_target.x - _lift) * lift_omega * lift_omega
+		- 2.0 * lift_omega * _pose_velocity.x
+	) * delta
+	_pose_velocity.y += (
+		(_pose_target.y - _tilt) * tilt_omega * tilt_omega
+		- 2.0 * tilt_omega * _pose_velocity.y
+	) * delta
 
-    _lift += _pose_velocity.x * delta
-    _tilt += _pose_velocity.y * delta
-    _slosh_velocity += (_tilt - previous_tilt) * 1.65
+	_lift += _pose_velocity.x * delta
+	_tilt += _pose_velocity.y * delta
+	_slosh_velocity += (_tilt - previous_tilt) * 1.65
 
-    var scale_difference := _scale_target - _draw_scale
-    _scale_velocity += (scale_difference * 150.0 - _scale_velocity * 22.0) * delta
-    _draw_scale = clampf(_draw_scale + _scale_velocity * delta, 0.88, 1.08)
+	var scale_difference := _scale_target - _draw_scale
+	_scale_velocity += (scale_difference * 150.0 - _scale_velocity * 22.0) * delta
+	_draw_scale = clampf(_draw_scale + _scale_velocity * delta, 0.88, 1.08)
 
 
 
@@ -1028,42 +1028,42 @@ func _draw_liquid_band(
 
 
 func _get_surface_wave_offset(normalized_x: float) -> float:
-    var inherited_wave: float = _get_base_surface_wave_offset(normalized_x)
-    var slow_roll: float = sin(_surface_wave_phase * 1.45 + normalized_x * 4.2) * 0.55
-    return inherited_wave + slow_roll
+	var inherited_wave: float = _get_base_surface_wave_offset(normalized_x)
+	var slow_roll: float = sin(_surface_wave_phase * 1.45 + normalized_x * 4.2) * 0.55
+	return inherited_wave + slow_roll
 
 
 
 func _draw_wavy_surface_fill(
-    rect: Rect2,
-    surface_y: float,
-    fill_bottom: float,
-    first_strip_bottom: float,
-    liquid_color: Color
+	rect: Rect2,
+	surface_y: float,
+	fill_bottom: float,
+	first_strip_bottom: float,
+	liquid_color: Color
 ) -> void:
-    _draw_base_wavy_surface_fill(rect, surface_y, fill_bottom, first_strip_bottom, liquid_color)
+	_draw_base_wavy_surface_fill(rect, surface_y, fill_bottom, first_strip_bottom, liquid_color)
 
-    var profile := _get_profile_at(clampf(
-        (surface_y - rect.position.y) / rect.size.y,
-        0.0,
-        1.0
-    ))
-    var half_width: float = rect.size.x * profile.y - LIQUID_WALL_INSET_PIXELS - 3.0
-    if half_width <= 4.0:
-        return
+	var profile := _get_profile_at(clampf(
+		(surface_y - rect.position.y) / rect.size.y,
+		0.0,
+		1.0
+	))
+	var half_width: float = rect.size.x * profile.y - LIQUID_WALL_INSET_PIXELS - 3.0
+	if half_width <= 4.0:
+		return
 
-    var meniscus := PackedVector2Array()
-    for point_index in range(33):
-        var x_norm: float = float(point_index) / 32.0 * 2.0 - 1.0
-        var x_value: float = rect.get_center().x + x_norm * half_width * 0.82
-        var y_value: float = surface_y + _get_surface_wave_offset(x_norm * 0.82)
-        meniscus.append(Vector2(x_value, y_value))
-    draw_polyline(
-        meniscus,
-        Color(1.0, 0.98, 0.88, 0.14 + _surface_activity * 0.06),
-        2.2,
-        true
-    )
+	var meniscus := PackedVector2Array()
+	for point_index in range(33):
+		var x_norm: float = float(point_index) / 32.0 * 2.0 - 1.0
+		var x_value: float = rect.get_center().x + x_norm * half_width * 0.82
+		var y_value: float = surface_y + _get_surface_wave_offset(x_norm * 0.82)
+		meniscus.append(Vector2(x_value, y_value))
+	draw_polyline(
+		meniscus,
+		Color(1.0, 0.98, 0.88, 0.14 + _surface_activity * 0.06),
+		2.2,
+		true
+	)
 
 
 
@@ -1107,153 +1107,153 @@ func _closed_points(points: PackedVector2Array) -> PackedVector2Array:
 
 
 func _draw_neck_ornament(rect: Rect2) -> void:
-    var centre_x: float = size.x * 0.5
-    var neck_ratio := 0.075
-    var neck_profile := _get_profile_at(neck_ratio)
-    var half_width: float = rect.size.x * neck_profile.y
-    var band_y: float = rect.position.y + rect.size.y * neck_ratio
+	var centre_x: float = size.x * 0.5
+	var neck_ratio := 0.075
+	var neck_profile := _get_profile_at(neck_ratio)
+	var half_width: float = rect.size.x * neck_profile.y
+	var band_y: float = rect.position.y + rect.size.y * neck_ratio
 
-    var fabric_color: Color
-    match procedural_variant:
-        0:
-            fabric_color = Color("#526b4e")
-        1:
-            fabric_color = Color("#71526c")
-        2:
-            fabric_color = Color("#8c6042")
-        _:
-            fabric_color = Color("#476a72")
+	var fabric_color: Color
+	match procedural_variant:
+		0:
+			fabric_color = Color("#526b4e")
+		1:
+			fabric_color = Color("#71526c")
+		2:
+			fabric_color = Color("#8c6042")
+		_:
+			fabric_color = Color("#476a72")
 
-    var band := PackedVector2Array([
-        Vector2(centre_x - half_width, band_y - 1.0),
-        Vector2(centre_x + half_width, band_y + 1.0),
-        Vector2(centre_x + half_width * 0.96, band_y + 7.0),
-        Vector2(centre_x - half_width * 0.96, band_y + 5.0)
-    ])
-    draw_colored_polygon(band, fabric_color)
-    draw_line(
-        Vector2(centre_x - half_width, band_y - 1.0),
-        Vector2(centre_x + half_width, band_y + 1.0),
-        Color(0.91, 0.79, 0.55, 0.68),
-        1.5,
-        true
-    )
-    draw_line(
-        Vector2(centre_x - half_width * 0.92, band_y + 5.0),
-        Vector2(centre_x + half_width * 0.92, band_y + 7.0),
-        Color(0.08, 0.11, 0.10, 0.42),
-        1.0,
-        true
-    )
+	var band := PackedVector2Array([
+		Vector2(centre_x - half_width, band_y - 1.0),
+		Vector2(centre_x + half_width, band_y + 1.0),
+		Vector2(centre_x + half_width * 0.96, band_y + 7.0),
+		Vector2(centre_x - half_width * 0.96, band_y + 5.0)
+	])
+	draw_colored_polygon(band, fabric_color)
+	draw_line(
+		Vector2(centre_x - half_width, band_y - 1.0),
+		Vector2(centre_x + half_width, band_y + 1.0),
+		Color(0.91, 0.79, 0.55, 0.68),
+		1.5,
+		true
+	)
+	draw_line(
+		Vector2(centre_x - half_width * 0.92, band_y + 5.0),
+		Vector2(centre_x + half_width * 0.92, band_y + 7.0),
+		Color(0.08, 0.11, 0.10, 0.42),
+		1.0,
+		true
+	)
 
-    # A tiny tied knot and two short tails sit to the side of the neck,
-    # leaving the open mouth and the visible liquid unobstructed.
-    var knot := Vector2(centre_x + half_width * 0.74, band_y + 5.0)
-    var bow_left := PackedVector2Array([
-        knot + Vector2(-1.0, 0.0),
-        knot + Vector2(-9.0, -6.0),
-        knot + Vector2(-7.0, 2.0),
-        knot + Vector2(-1.0, 3.0)
-    ])
-    var bow_right := PackedVector2Array([
-        knot + Vector2(1.0, 0.0),
-        knot + Vector2(9.0, -5.0),
-        knot + Vector2(7.0, 3.0),
-        knot + Vector2(1.0, 3.0)
-    ])
-    draw_colored_polygon(bow_left, fabric_color.lightened(0.12))
-    draw_colored_polygon(bow_right, fabric_color.darkened(0.08))
-    draw_circle(knot, 2.3, Color("#c7a66e"))
+	# A tiny tied knot and two short tails sit to the side of the neck,
+	# leaving the open mouth and the visible liquid unobstructed.
+	var knot := Vector2(centre_x + half_width * 0.74, band_y + 5.0)
+	var bow_left := PackedVector2Array([
+		knot + Vector2(-1.0, 0.0),
+		knot + Vector2(-9.0, -6.0),
+		knot + Vector2(-7.0, 2.0),
+		knot + Vector2(-1.0, 3.0)
+	])
+	var bow_right := PackedVector2Array([
+		knot + Vector2(1.0, 0.0),
+		knot + Vector2(9.0, -5.0),
+		knot + Vector2(7.0, 3.0),
+		knot + Vector2(1.0, 3.0)
+	])
+	draw_colored_polygon(bow_left, fabric_color.lightened(0.12))
+	draw_colored_polygon(bow_right, fabric_color.darkened(0.08))
+	draw_circle(knot, 2.3, Color("#c7a66e"))
 
-    var tail := PackedVector2Array([
-        knot + Vector2(1.0, 2.0),
-        knot + Vector2(7.0, 7.0),
-        knot + Vector2(4.0, 15.0),
-        knot + Vector2(0.0, 10.0)
-    ])
-    draw_colored_polygon(tail, fabric_color)
+	var tail := PackedVector2Array([
+		knot + Vector2(1.0, 2.0),
+		knot + Vector2(7.0, 7.0),
+		knot + Vector2(4.0, 15.0),
+		knot + Vector2(0.0, 10.0)
+	])
+	draw_colored_polygon(tail, fabric_color)
 
 
 
 func _draw_base_ornament(rect: Rect2) -> void:
-    var centre_x: float = size.x * 0.5
-    var base_ratio := 0.965
-    var profile := _get_profile_at(base_ratio)
-    var half_width: float = rect.size.x * profile.y * 0.92
-    var base_y: float = rect.position.y + rect.size.y * base_ratio
+	var centre_x: float = size.x * 0.5
+	var base_ratio := 0.965
+	var profile := _get_profile_at(base_ratio)
+	var half_width: float = rect.size.x * profile.y * 0.92
+	var base_y: float = rect.position.y + rect.size.y * base_ratio
 
-    draw_line(
-        Vector2(centre_x - half_width, base_y),
-        Vector2(centre_x + half_width, base_y),
-        Color(0.70, 0.54, 0.31, 0.52),
-        2.4,
-        true
-    )
-    draw_line(
-        Vector2(centre_x - half_width * 0.78, base_y + 3.5),
-        Vector2(centre_x + half_width * 0.78, base_y + 3.5),
-        Color(0.91, 0.80, 0.57, 0.42),
-        1.1,
-        true
-    )
-    draw_arc(
-        Vector2(centre_x, base_y + 1.0),
-        maxf(4.0, half_width * 0.70),
-        deg_to_rad(10.0),
-        deg_to_rad(170.0),
-        24,
-        Color(0.96, 0.84, 0.62, 0.34),
-        1.0,
-        true
-    )
+	draw_line(
+		Vector2(centre_x - half_width, base_y),
+		Vector2(centre_x + half_width, base_y),
+		Color(0.70, 0.54, 0.31, 0.52),
+		2.4,
+		true
+	)
+	draw_line(
+		Vector2(centre_x - half_width * 0.78, base_y + 3.5),
+		Vector2(centre_x + half_width * 0.78, base_y + 3.5),
+		Color(0.91, 0.80, 0.57, 0.42),
+		1.1,
+		true
+	)
+	draw_arc(
+		Vector2(centre_x, base_y + 1.0),
+		maxf(4.0, half_width * 0.70),
+		deg_to_rad(10.0),
+		deg_to_rad(170.0),
+		24,
+		Color(0.96, 0.84, 0.62, 0.34),
+		1.0,
+		true
+	)
 
 
 
 func _draw_side_charm(rect: Rect2) -> void:
-    if procedural_variant == 2:
-        return
-    var centre_x: float = size.x * 0.5
-    var body_profile := _get_profile_at(0.20)
-    var side_x: float = centre_x + rect.size.x * body_profile.y * 0.86
-    var charm_y: float = rect.position.y + rect.size.y * 0.23
-    var chain := PackedVector2Array([
-        Vector2(side_x - 2.0, charm_y - 10.0),
-        Vector2(side_x + 1.0, charm_y - 2.0),
-        Vector2(side_x + 3.0, charm_y + 4.0)
-    ])
-    draw_polyline(chain, Color(0.77, 0.65, 0.43, 0.60), 1.2, true)
-    draw_arc(
-        Vector2(side_x + 3.0, charm_y + 8.0),
-        4.0,
-        0.0,
-        TAU,
-        20,
-        Color(0.86, 0.73, 0.49, 0.78),
-        1.4,
-        true
-    )
-    draw_circle(
-        Vector2(side_x + 3.0, charm_y + 8.0),
-        1.8,
-        Color("#d0b27a")
-    )
+	if procedural_variant == 2:
+		return
+	var centre_x: float = size.x * 0.5
+	var body_profile := _get_profile_at(0.20)
+	var side_x: float = centre_x + rect.size.x * body_profile.y * 0.86
+	var charm_y: float = rect.position.y + rect.size.y * 0.23
+	var chain := PackedVector2Array([
+		Vector2(side_x - 2.0, charm_y - 10.0),
+		Vector2(side_x + 1.0, charm_y - 2.0),
+		Vector2(side_x + 3.0, charm_y + 4.0)
+	])
+	draw_polyline(chain, Color(0.77, 0.65, 0.43, 0.60), 1.2, true)
+	draw_arc(
+		Vector2(side_x + 3.0, charm_y + 8.0),
+		4.0,
+		0.0,
+		TAU,
+		20,
+		Color(0.86, 0.73, 0.49, 0.78),
+		1.4,
+		true
+	)
+	draw_circle(
+		Vector2(side_x + 3.0, charm_y + 8.0),
+		1.8,
+		Color("#d0b27a")
+	)
 
 
 
 func _draw_neck_motes() -> void:
-    if _visual_contents.is_empty():
-        return
-    var centre_x: float = size.x * 0.5
-    for mote_index in range(2):
-        var phase: float = fposmod(_wave_time * 0.14 + float(mote_index) * 0.53, 1.0)
-        var x_offset: float = -14.0 if mote_index == 0 else 16.0
-        var mote_position := Vector2(
-            centre_x + x_offset + sin(_wave_time * 0.8 + float(mote_index)) * 3.0,
-            66.0 - phase * 24.0
-        )
-        var alpha: float = (1.0 - phase) * 0.18
-        draw_circle(mote_position, 3.2, Color(0.65, 0.89, 0.79, alpha * 0.18))
-        draw_circle(mote_position, 1.1, Color(0.88, 1.0, 0.84, alpha))
+	if _visual_contents.is_empty():
+		return
+	var centre_x: float = size.x * 0.5
+	for mote_index in range(2):
+		var phase: float = fposmod(_wave_time * 0.14 + float(mote_index) * 0.53, 1.0)
+		var x_offset: float = -14.0 if mote_index == 0 else 16.0
+		var mote_position := Vector2(
+			centre_x + x_offset + sin(_wave_time * 0.8 + float(mote_index)) * 3.0,
+			66.0 - phase * 24.0
+		)
+		var alpha: float = (1.0 - phase) * 0.18
+		draw_circle(mote_position, 3.2, Color(0.65, 0.89, 0.79, alpha * 0.18))
+		draw_circle(mote_position, 1.1, Color(0.88, 1.0, 0.84, alpha))
 
 
 func _update_artwork_transform() -> void:
