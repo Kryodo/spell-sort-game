@@ -14,11 +14,11 @@ var _pour_fade_tween: Tween
 
 func _ready() -> void:
 	# Synthesize once at startup. Runtime playback only reuses cached streams.
-	_pickup_player = _make_player("BottlePickup", _build_pickup_stream(), -14.0)
-	_release_player = _make_player("BottleSetDown", _build_release_stream(), -16.0)
-	_liquid_shift_player = _make_player("LiquidShift", _build_liquid_shift_stream(), -19.0)
-	_pour_player = _make_player("NaturalPour", _build_pour_stream(), -16.0)
-	_splash_player = _make_player("LiquidSplash", _build_splash_stream(), -18.0)
+	_pickup_player = _make_player("BottlePickup", _build_pickup_stream(), -18.5)
+	_release_player = _make_player("BottleSetDown", _build_release_stream(), -20.0)
+	_liquid_shift_player = _make_player("LiquidShift", _build_liquid_shift_stream(), -23.5)
+	_pour_player = _make_player("NaturalPour", _build_pour_stream(), -14.0)
+	_splash_player = _make_player("LiquidSplash", _build_splash_stream(), -19.0)
 	_awakening_stream = _build_awakening_stream()
 
 
@@ -52,100 +52,117 @@ func _make_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 
 
 func _build_pickup_stream() -> AudioStreamWAV:
-	var duration := 0.23
-	var count := int(SAMPLE_RATE * duration)
-	var samples := PackedFloat32Array()
-	samples.resize(count)
-
-	var random := RandomNumberGenerator.new()
-	random.seed = 60421
-	var low_noise := 0.0
-	var mid_noise := 0.0
-
-	for index in range(count):
-		var time := float(index) / float(SAMPLE_RATE)
-		var white := random.randf_range(-1.0, 1.0)
-		low_noise = lerpf(low_noise, white, 0.085)
-		mid_noise = lerpf(mid_noise, white, 0.24)
-
-		var attack := 1.0 - exp(-time * 38.0)
-		var decay := exp(-time * 15.0)
-		var body_phase := TAU * (238.0 * time - 10.0 * time * time)
-		var body := sin(body_phase) * 0.042 * decay
-		var glass_body := sin(TAU * 412.0 * time + 0.12) * 0.009 * exp(-time * 23.0)
-		var soft_friction := (low_noise * 0.055 + mid_noise * 0.012) * decay
-		samples[index] = (body + glass_body + soft_friction) * attack
-
-	return _make_wav(samples)
-
-
-func _build_release_stream() -> AudioStreamWAV:
+	# A quiet fingertip/glass movement: a little friction and two tiny
+	# high, short glass contacts. No low resonant body impact.
 	var duration := 0.25
 	var count := int(SAMPLE_RATE * duration)
 	var samples := PackedFloat32Array()
 	samples.resize(count)
 
 	var random := RandomNumberGenerator.new()
-	random.seed = 98137
-	var low_noise := 0.0
-	var mid_noise := 0.0
+	random.seed = 60421
+	var low_filter := 0.0
+	var mid_filter := 0.0
+	var contact_times: Array[float] = [0.018, 0.083]
+	var contact_frequencies: Array[float] = [1180.0, 1670.0]
+	var contact_levels: Array[float] = [0.0038, 0.0024]
 
 	for index in range(count):
 		var time := float(index) / float(SAMPLE_RATE)
 		var white := random.randf_range(-1.0, 1.0)
-		low_noise = lerpf(low_noise, white, 0.075)
-		mid_noise = lerpf(mid_noise, white, 0.21)
+		low_filter = lerpf(low_filter, white, 0.035)
+		mid_filter = lerpf(mid_filter, white, 0.19)
 
-		var attack := 1.0 - exp(-time * 52.0)
-		var decay := exp(-time * 18.0)
-		var body_phase := TAU * (148.0 * time - 5.0 * time * time)
-		var body := sin(body_phase) * 0.055 * decay
-		var softened_contact := (low_noise * 0.045 + mid_noise * 0.009) * decay
-		samples[index] = (body + softened_contact) * attack
+		var friction_envelope := (
+			smoothstep(0.0, 0.025, time)
+			* (1.0 - smoothstep(0.15, 0.24, time))
+		)
+		var friction := (mid_filter - low_filter) * 0.014 * friction_envelope
+		var glass_contacts := 0.0
+
+		for event_index in range(contact_times.size()):
+			var age: float = time - contact_times[event_index]
+			if age < 0.0 or age > 0.095:
+				continue
+			var attack := 1.0 - exp(-age * 260.0)
+			var decay := exp(-age * 62.0)
+			var frequency: float = contact_frequencies[event_index]
+			var phase := TAU * (frequency * age - 80.0 * age * age)
+			glass_contacts += (
+				sin(phase)
+				* contact_levels[event_index]
+				* attack
+				* decay
+			)
+
+		samples[index] = friction + glass_contacts
+
+	return _make_wav(samples)
+
+
+func _build_release_stream() -> AudioStreamWAV:
+	# A gentle glass-on-workbench contact, kept small and mid/high rather
+	# than a low-frequency thud.
+	var duration := 0.20
+	var count := int(SAMPLE_RATE * duration)
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+
+	var random := RandomNumberGenerator.new()
+	random.seed = 98137
+	var low_filter := 0.0
+	var mid_filter := 0.0
+
+	for index in range(count):
+		var time := float(index) / float(SAMPLE_RATE)
+		var white := random.randf_range(-1.0, 1.0)
+		low_filter = lerpf(low_filter, white, 0.04)
+		mid_filter = lerpf(mid_filter, white, 0.21)
+
+		var age := time - 0.012
+		var contact := 0.0
+		if age >= 0.0:
+			var attack := 1.0 - exp(-age * 170.0)
+			var decay := exp(-age * 48.0)
+			var ring := sin(TAU * 640.0 * age) * 0.0045 * decay
+			contact = ring * attack
+		var soft_contact := (mid_filter - low_filter) * 0.010 * exp(-time * 32.0)
+		samples[index] = contact + soft_contact
 
 	return _make_wav(samples)
 
 
 func _build_liquid_shift_stream() -> AudioStreamWAV:
-	var duration := 0.43
+	# A quiet internal movement, not a second sound-effect flourish.
+	var duration := 0.38
 	var count := int(SAMPLE_RATE * duration)
 	var samples := PackedFloat32Array()
 	samples.resize(count)
 
 	var random := RandomNumberGenerator.new()
 	random.seed = 72891
-	var low_noise := 0.0
-	var mid_noise := 0.0
-	var glug_times: Array[float] = [0.035, 0.175, 0.295]
-	var glug_frequencies: Array[float] = [164.0, 218.0, 186.0]
-	var glug_levels: Array[float] = [0.018, 0.014, 0.010]
+	var low_filter := 0.0
+	var mid_filter := 0.0
+	var slow_level := 0.0
 
 	for index in range(count):
 		var time := float(index) / float(SAMPLE_RATE)
 		var white := random.randf_range(-1.0, 1.0)
-		low_noise = lerpf(low_noise, white, 0.075)
-		mid_noise = lerpf(mid_noise, white, 0.22)
+		low_filter = lerpf(low_filter, white, 0.025)
+		mid_filter = lerpf(mid_filter, white, 0.105)
+		slow_level = lerpf(slow_level, absf(white), 0.008)
 
-		var envelope := pow(maxf(0.0, sin(PI * time / duration)), 0.9)
-		var glug_mix := 0.0
-		for event_index in range(glug_times.size()):
-			var age: float = time - glug_times[event_index]
-			if age < 0.0 or age > 0.19:
-				continue
-			var glug_envelope := (1.0 - exp(-age * 72.0)) * exp(-age * 16.0)
-			var frequency: float = glug_frequencies[event_index]
-			var phase := TAU * (frequency * age - 10.0 * age * age)
-			glug_mix += sin(phase) * glug_levels[event_index] * glug_envelope
-
-		var soft_swirl := low_noise * 0.070 + mid_noise * 0.014
-		samples[index] = (soft_swirl + glug_mix) * envelope
+		var envelope := pow(maxf(0.0, sin(PI * time / duration)), 1.15)
+		var body := (mid_filter - low_filter) * 0.034
+		var soft_ripple := low_filter * 0.018 * (0.7 + slow_level * 0.3)
+		samples[index] = (body + soft_ripple) * envelope
 
 	return _make_wav(samples)
 
 
 func _build_pour_stream() -> AudioStreamWAV:
-	# One varied take, not a short repeating noise loop. The board's pour
-	# animation lasts 0.95s; the extra tail gives the fade-out room to breathe.
+	# Soft irregular trickle and small bubbles. The broadband component is
+	# deliberately restrained so the stream does not become a waterfall.
 	var duration := 1.32
 	var count := int(SAMPLE_RATE * duration)
 	var samples := PackedFloat32Array()
@@ -153,83 +170,96 @@ func _build_pour_stream() -> AudioStreamWAV:
 
 	var random := RandomNumberGenerator.new()
 	random.seed = 31977
-	var low_noise := 0.0
-	var mid_noise := 0.0
-	var bubble_times: Array[float] = [0.095, 0.305, 0.535, 0.765, 0.995, 1.205]
-	var bubble_frequencies: Array[float] = [156.0, 214.0, 178.0, 232.0, 188.0, 205.0]
-	var bubble_levels: Array[float] = [0.025, 0.019, 0.023, 0.018, 0.020, 0.014]
+	var low_filter := 0.0
+	var mid_filter := 0.0
+	var slow_level := 0.0
+	var bubble_times: Array[float] = [0.11, 0.34, 0.61, 0.83, 1.08]
+	var bubble_frequencies: Array[float] = [142.0, 188.0, 158.0, 206.0, 172.0]
+	var bubble_levels: Array[float] = [0.0055, 0.0042, 0.0050, 0.0038, 0.0033]
 
 	for index in range(count):
 		var time := float(index) / float(SAMPLE_RATE)
 		var white := random.randf_range(-1.0, 1.0)
-		low_noise = lerpf(low_noise, white, 0.105)
-		mid_noise = lerpf(mid_noise, white, 0.29)
+		low_filter = lerpf(low_filter, white, 0.032)
+		mid_filter = lerpf(mid_filter, white, 0.145)
+		slow_level = lerpf(slow_level, absf(white), 0.0035)
 
-		var flow := (
-			0.80
-			+ 0.10 * sin(TAU * 2.0 * time + 0.35)
-			+ 0.065 * sin(TAU * 3.35 * time + 1.45)
-			+ 0.035 * sin(TAU * 6.1 * time + 0.8)
+		var flow_texture := (
+			(mid_filter - low_filter) * 0.078
+			+ low_filter * 0.028
+			+ (white - mid_filter) * 0.0025
 		)
-		var liquid_texture := low_noise * 0.205 + mid_noise * 0.052
-		var bubble_mix := 0.0
+		var irregular_flow := 0.94 + clampf(slow_level * 0.32, 0.0, 0.055)
+		var bubbles := 0.0
 
 		for event_index in range(bubble_times.size()):
 			var age: float = time - bubble_times[event_index]
-			if age < 0.0 or age > 0.22:
+			if age < 0.0 or age > 0.17:
 				continue
-			var bubble_envelope := (1.0 - exp(-age * 68.0)) * exp(-age * 17.0)
+			var attack := 1.0 - exp(-age * 46.0)
+			var decay := exp(-age * 22.0)
 			var frequency: float = bubble_frequencies[event_index]
-			var phase := TAU * (frequency * age - 11.0 * age * age)
-			bubble_mix += sin(phase) * bubble_levels[event_index] * bubble_envelope
-			bubble_mix += low_noise * 0.020 * bubble_envelope
+			var phase := TAU * (frequency * age - 7.0 * age * age)
+			bubbles += sin(phase) * bubble_levels[event_index] * attack * decay
 
-		samples[index] = (liquid_texture + bubble_mix) * flow
+		samples[index] = flow_texture * irregular_flow + bubbles
 
 	return _make_wav(samples)
 
 
 func _build_splash_stream() -> AudioStreamWAV:
-	var duration := 0.46
+	# One diffuse wet splash made from overlapping droplets. There are no
+	# low pitched resonators or evenly spaced percussive hits.
+	var duration := 0.40
 	var count := int(SAMPLE_RATE * duration)
 	var samples := PackedFloat32Array()
 	samples.resize(count)
 
 	var random := RandomNumberGenerator.new()
 	random.seed = 51029
-	var low_noise := 0.0
-	var mid_noise := 0.0
-	var drop_times: Array[float] = [0.012, 0.078, 0.162, 0.255]
-	var drop_frequencies: Array[float] = [238.0, 382.0, 296.0, 205.0]
-	var drop_levels: Array[float] = [0.034, 0.022, 0.017, 0.012]
+	var low_filter := 0.0
+	var mid_filter := 0.0
+	var high_filter := 0.0
+	var drop_times: Array[float] = [
+		0.014, 0.039, 0.071, 0.096, 0.133, 0.166, 0.211, 0.249
+	]
+	var drop_levels: Array[float] = [
+		0.011, 0.007, 0.010, 0.006, 0.008, 0.005, 0.007, 0.004
+	]
 
 	for index in range(count):
 		var time := float(index) / float(SAMPLE_RATE)
 		var white := random.randf_range(-1.0, 1.0)
-		low_noise = lerpf(low_noise, white, 0.12)
-		mid_noise = lerpf(mid_noise, white, 0.34)
+		low_filter = lerpf(low_filter, white, 0.027)
+		mid_filter = lerpf(mid_filter, white, 0.17)
+		high_filter = lerpf(high_filter, white, 0.40)
 
-		var splash_body := 0.0
+		var wet_body := (
+			low_filter * 0.060
+			+ (mid_filter - low_filter) * 0.045
+		) * exp(-time * 17.0)
+		var droplets := 0.0
+
 		for event_index in range(drop_times.size()):
 			var age: float = time - drop_times[event_index]
-			if age < 0.0 or age > 0.16:
+			if age < 0.0 or age > 0.075:
 				continue
-			var attack := 1.0 - exp(-age * 125.0)
-			var decay := exp(-age * 27.0)
-			var frequency: float = drop_frequencies[event_index]
-			var phase := TAU * (frequency * age - 14.0 * age * age)
-			var resonance := sin(phase) * drop_levels[event_index] * attack * decay
-			var wet_tick := mid_noise * 0.055 * attack * decay
-			splash_body += resonance + wet_tick
+			var attack := 1.0 - exp(-age * 230.0)
+			var decay := exp(-age * 42.0)
+			var tiny_splash := (
+				(mid_filter - low_filter) * 0.55
+				+ (white - high_filter) * 0.045
+			)
+			droplets += tiny_splash * drop_levels[event_index] * attack * decay
 
-		var soft_wash := low_noise * 0.075 * exp(-time * 13.0)
-		samples[index] = soft_wash + splash_body
+		samples[index] = wet_body + droplets
 
 	return _make_wav(samples)
 
 
 func _build_awakening_stream() -> AudioStreamWAV:
-	# Short, staggered glass resonances replace the sustained rising synth chord.
+	# A single continuous upward airy sweep. No bell notes, stepped chimes,
+	# tonal pings, or repeating pulses.
 	var duration := 2.70
 	var count := int(SAMPLE_RATE * duration)
 	var samples := PackedFloat32Array()
@@ -237,47 +267,39 @@ func _build_awakening_stream() -> AudioStreamWAV:
 
 	var random := RandomNumberGenerator.new()
 	random.seed = 84613
-	var low_noise := 0.0
-	var mid_noise := 0.0
-	var chime_times: Array[float] = [0.28, 1.03, 1.74]
-	var chime_frequencies: Array[float] = [548.0, 714.0, 626.0]
-	var chime_levels: Array[float] = [0.031, 0.022, 0.016]
-	var chime_decays: Array[float] = [2.5, 3.0, 3.6]
+	var low_filter := 0.0
+	var sweep_filter := 0.0
+	var top_filter := 0.0
 
 	for index in range(count):
 		var time := float(index) / float(SAMPLE_RATE)
 		var progress := clampf(time / duration, 0.0, 1.0)
 		var white := random.randf_range(-1.0, 1.0)
-		low_noise = lerpf(low_noise, white, 0.035)
-		mid_noise = lerpf(mid_noise, white, 0.13)
+		low_filter = lerpf(low_filter, white, 0.018)
+		var brightness := smoothstep(0.0, 0.86, progress)
+		var cutoff := lerpf(0.035, 0.24, brightness)
+		sweep_filter = lerpf(sweep_filter, white, cutoff)
+		top_filter = lerpf(top_filter, white, 0.52)
 
-		var bloom := pow(maxf(0.0, sin(PI * progress)), 1.35)
-		var air := (low_noise * 0.018 + mid_noise * 0.0035) * bloom
-		var glass_resonance := 0.0
+		var attack := smoothstep(0.0, 0.22, progress)
+		var release := 1.0 - smoothstep(0.84, 1.0, progress)
+		var slow_bloom := 0.92 + 0.08 * sin(TAU * (0.52 * progress + 0.08))
+		var envelope := attack * release * slow_bloom
 
-		for event_index in range(chime_times.size()):
-			var age: float = time - chime_times[event_index]
-			if age < 0.0 or age > 1.35:
-				continue
-			var attack := 1.0 - exp(-age * 44.0)
-			var decay := exp(-age * chime_decays[event_index])
-			var frequency: float = chime_frequencies[event_index]
-			var fundamental := sin(TAU * frequency * age) * chime_levels[event_index] * attack * decay
-			var inharmonic_partial := sin(TAU * frequency * 2.17 * age) * chime_levels[event_index] * 0.17 * attack * exp(-age * (chime_decays[event_index] + 1.1))
-			glass_resonance += fundamental + inharmonic_partial
-
-		var tail := 1.0 - smoothstep(0.88, 1.0, progress)
-		samples[index] = (air + glass_resonance) * tail
+		var airy_band := (sweep_filter - low_filter) * 0.19
+		var fine_air := (top_filter - sweep_filter) * 0.022
+		var sound := airy_band + fine_air
+		samples[index] = sound * envelope
 
 	return _make_wav(samples)
 
 
 func play_pickup() -> void:
-	_play_one_shot(_pickup_player, 1.0, -14.0)
+	_play_one_shot(_pickup_player, 1.0, -18.5)
 
 
 func play_release() -> void:
-	_play_one_shot(_release_player, 1.0, -16.0)
+	_play_one_shot(_release_player, 1.0, -20.0)
 
 
 func _play_one_shot(player: AudioStreamPlayer, pitch: float, volume_db: float) -> void:
@@ -295,7 +317,7 @@ func play_liquid_shift(strength: float = 0.55) -> void:
 	_play_one_shot(
 		_liquid_shift_player,
 		1.0,
-		lerpf(-22.0, -17.5, amount)
+		lerpf(-26.0, -22.0, amount)
 	)
 
 
@@ -307,13 +329,13 @@ func start_pour() -> void:
 	if _pour_player.playing:
 		_pour_player.stop()
 	_pour_player.pitch_scale = 1.0
-	_pour_player.volume_db = -25.0
+	_pour_player.volume_db = -22.0
 	_pour_player.play()
 	_pour_fade_tween = create_tween()
 	_pour_fade_tween.tween_property(
 		_pour_player,
 		"volume_db",
-		-16.0,
+		-17.5,
 		0.18
 	).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
@@ -328,7 +350,7 @@ func stop_pour() -> void:
 		_pour_player,
 		"volume_db",
 		-44.0,
-		0.16
+		0.18
 	).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_pour_fade_tween.tween_callback(Callable(_pour_player, "stop"))
 
@@ -339,7 +361,7 @@ func play_splash(strength: float = 0.65) -> void:
 	if _splash_player.playing:
 		_splash_player.stop()
 	var amount: float = clampf(strength, 0.0, 1.0)
-	_splash_player.volume_db = lerpf(-23.0, -13.5, amount)
+	_splash_player.volume_db = lerpf(-24.0, -18.0, amount)
 	_splash_player.pitch_scale = 1.0
 	_splash_player.play()
 
@@ -350,7 +372,7 @@ func start_awakening(vial_key: int) -> void:
 		player = AudioStreamPlayer.new()
 		player.name = "AwakeningAudio_%d" % vial_key
 		player.stream = _awakening_stream
-		player.volume_db = -20.0
+		player.volume_db = -16.5
 		add_child(player)
 		_awakening_players[vial_key] = player
 	elif player.playing:
