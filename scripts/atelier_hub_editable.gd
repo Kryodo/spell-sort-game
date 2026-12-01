@@ -15,6 +15,15 @@ func _ready() -> void:
 	_workbench_button = get_node("RoomUI/WorkbenchButton") as Button
 
 	_atlas_button.disabled = not _first_lessons_complete
+	var atlas_title := get_node("RoomUI/AtlasTitle") as Label
+	atlas_title.add_theme_color_override(
+		"font_color",
+		Color("#d4c29a") if _first_lessons_complete else Color("#817f6d")
+	)
+	_atlas_status.add_theme_color_override(
+		"font_color",
+		Color("#c0a36d") if _first_lessons_complete else Color("#777b6d")
+	)
 	_atlas_button.add_theme_stylebox_override("normal", _empty_style())
 	_atlas_button.add_theme_stylebox_override("hover", _flat_style(
 		Color(0.72, 0.60, 0.37, 0.045),
