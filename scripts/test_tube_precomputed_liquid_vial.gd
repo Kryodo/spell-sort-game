@@ -1416,4 +1416,3 @@ func _update_liquid_mesh_transform() -> void:
 		_active_liquid_mesh_layer.position = mesh_position
 		_active_liquid_mesh_layer.rotation = _tilt
 		_active_liquid_mesh_layer.scale = Vector2(_draw_scale, _draw_scale)
-
