@@ -376,34 +376,48 @@ func _draw_cork(
 		true
 	)
 
-	# Fine, irregular grain marks keep the cork from reading as a flat icon.
+	# Short, separated grain flecks add a little cork texture without
+	# turning into long, high-contrast stripes at normal gameplay scale.
+	var grain_width: float = maxf(0.45, 0.56 * scale_value)
 	_draw_cork_grain(
-		Vector2(-head_half_width * 0.53, -15.8),
-		Vector2(-head_half_width * 0.46, -6.2),
-		Color(0.50, 0.31, 0.18, 0.43),
-		maxf(0.65, 0.8 * scale_value)
+		Vector2(-head_half_width * 0.55, -15.6),
+		Vector2(-head_half_width * 0.52, -13.1),
+		Color(0.50, 0.31, 0.18, 0.24),
+		grain_width
 	)
 	_draw_cork_grain(
-		Vector2(-head_half_width * 0.15, -16.8),
-		Vector2(-head_half_width * 0.10, -7.6),
-		Color(0.97, 0.81, 0.59, 0.35),
-		maxf(0.6, 0.7 * scale_value)
+		Vector2(-head_half_width * 0.47, -9.2),
+		Vector2(-head_half_width * 0.45, -7.1),
+		Color(0.50, 0.31, 0.18, 0.20),
+		grain_width * 0.92
 	)
 	_draw_cork_grain(
-		Vector2(head_half_width * 0.49, -14.8),
-		Vector2(head_half_width * 0.43, -5.8),
-		Color(0.47, 0.29, 0.17, 0.38),
-		maxf(0.65, 0.8 * scale_value)
+		Vector2(-head_half_width * 0.16, -16.4),
+		Vector2(-head_half_width * 0.14, -14.2),
+		Color(0.97, 0.81, 0.59, 0.20),
+		grain_width * 0.90
+	)
+	_draw_cork_grain(
+		Vector2(head_half_width * 0.49, -13.8),
+		Vector2(head_half_width * 0.47, -11.3),
+		Color(0.47, 0.29, 0.17, 0.22),
+		grain_width
+	)
+	_draw_cork_grain(
+		Vector2(head_half_width * 0.43, -7.6),
+		Vector2(head_half_width * 0.42, -6.1),
+		Color(0.47, 0.29, 0.17, 0.18),
+		grain_width * 0.88
 	)
 	draw_circle(
 		Vector2(-head_half_width * 0.23, -17.0),
-		0.72 * scale_value,
-		Color(0.48, 0.30, 0.18, 0.42)
+		0.58 * scale_value,
+		Color(0.48, 0.30, 0.18, 0.25)
 	)
 	draw_circle(
 		Vector2(head_half_width * 0.32, -9.4),
-		0.58 * scale_value,
-		Color(0.98, 0.82, 0.60, 0.38)
+		0.48 * scale_value,
+		Color(0.98, 0.82, 0.60, 0.22)
 	)
 
 	# A very short contact shadow makes the seated stopper feel nestled in
