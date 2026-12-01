@@ -394,7 +394,6 @@ var _bottle_completion_effects: Control
 
 var _sound_controller: Node
 
-var _last_audio_tilt: float = 0.0
 
 
 const LIQUID_TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
@@ -786,7 +785,6 @@ func _begin_drag(pointer: Vector2) -> void:
 		_drag_target_position = vial.position
 		_drag_hover_index = -1
 		_drag_swing_time = 0.0
-		_last_audio_tilt = 0.0
 
 		vial.z_index = 50
 		vial.call("set_feedback", true, false, true)
@@ -992,7 +990,7 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 
 	source.call("trigger_slosh", 0.24)
 	if is_instance_valid(_sound_controller):
-		_sound_controller.call("play_tilt_transition", 0.52)
+		_sound_controller.call("play_liquid_shift", 0.52)
 	_set_status("Pouring %s essence..." % essence.capitalize())
 
 	# Hide the receiver's far-base refraction while moving liquid is visible.
@@ -1683,14 +1681,6 @@ func _process(delta: float) -> void:
 		source.call("set_drag_motion", _drag_pointer_velocity.length() > 20.0)
 
 		var pose: Vector2 = source.call("get_pose")
-		var tilt_speed: float = absf(pose.y - _last_audio_tilt) / maxf(delta, 0.0001)
-		_last_audio_tilt = pose.y
-		if is_instance_valid(_sound_controller):
-			_sound_controller.call(
-				"update_drag_motion",
-				_drag_pointer_velocity.length(),
-				tilt_speed
-			)
 		_drag_target_position = _drag_pointer - source.call("get_drag_anchor_local", grab_offset, pose)
 
 		# Spring-follow the finger rather than pinning the vessel rigidly to it.
