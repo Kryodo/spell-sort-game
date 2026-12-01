@@ -254,8 +254,7 @@ func _build_magic_stream() -> AudioStreamWAV:
 
 		var lead_amount := clampf(time / 0.30, 0.0, 1.0)
 		var lead_envelope := sin(PI * lead_amount)
-		var lead_frequency := lerpf(410.0, 620.0, smoothstep(0.0, 1.0, lead_amount))
-		var lead_phase := TAU * (410.0 * time + 105.0 * time * time)
+		var lead_phase := TAU * (410.0 * time + 350.0 * time * time)
 		var rising_lead := (
 			sin(lead_phase) * 0.014
 			+ filtered_air * 0.018
