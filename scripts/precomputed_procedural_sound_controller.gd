@@ -13,6 +13,7 @@ var _movement_player: AudioStreamPlayer
 var _tilt_player: AudioStreamPlayer
 var _pour_player: AudioStreamPlayer
 var _splash_player: AudioStreamPlayer
+var _awakening_stream: AudioStreamWAV
 
 var _awakening_players: Dictionary = {}
 
@@ -29,6 +30,7 @@ func _ready() -> void:
 	_tilt_player = _make_player("LiquidTilt", _build_tilt_stream(), -17.0)
 	_pour_player = _make_player("ContinuousPour", _build_pour_loop_stream(), -18.0)
 	_splash_player = _make_player("LiquidSplash", _build_splash_stream(), -12.0)
+	_awakening_stream = _build_awakening_stream()
 	set_process(false)
 
 
@@ -235,6 +237,15 @@ func _play_one_shot(player: AudioStreamPlayer, pitch: float, volume_db: float) -
 	player.play()
 
 
+func play_tilt_transition(strength: float = 0.55) -> void:
+	var intensity: float = clampf(strength, 0.0, 1.0)
+	_play_one_shot(
+		_tilt_player,
+		clampf(0.96 + intensity * 0.08, 0.94, 1.08),
+		lerpf(-21.0, -16.5, intensity)
+	)
+
+
 func update_drag_motion(movement_speed: float, tilt_speed: float) -> void:
 	if movement_speed >= MOVEMENT_TRIGGER_SPEED and _movement_cooldown <= 0.0:
 		var intensity: float = clampf((movement_speed - MOVEMENT_TRIGGER_SPEED) / 900.0, 0.0, 1.0)
@@ -300,7 +311,7 @@ func start_awakening(vial_key: int) -> void:
 	if not is_instance_valid(player):
 		player = AudioStreamPlayer.new()
 		player.name = "AwakeningAudio_%d" % vial_key
-		player.stream = _build_awakening_stream()
+		player.stream = _awakening_stream
 		player.volume_db = -17.0
 		add_child(player)
 		_awakening_players[vial_key] = player
