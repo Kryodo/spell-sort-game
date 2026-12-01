@@ -36,13 +36,8 @@ func set_completion_state(
 	animate: bool = true
 ) -> void:
 	_essence_color = essence_color
-	if completed == _completed:
-		if completed:
-			queue_redraw()
-		return
-
-	_completed = completed
 	if not animate:
+		_completed = completed
 		_progress = 1.0 if completed else 0.0
 		_start_progress = _progress
 		_target_progress = _progress
@@ -53,6 +48,12 @@ func set_completion_state(
 		queue_redraw()
 		return
 
+	if completed == _completed:
+		if completed:
+			queue_redraw()
+		return
+
+	_completed = completed
 	if completed:
 		_animate_to(1.0, REVEAL_DURATION, true)
 	else:
