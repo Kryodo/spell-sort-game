@@ -4,6 +4,7 @@ const REVEAL_DURATION := 0.34
 const RETRACT_DURATION := 0.24
 const GLINT_DURATION := 0.38
 const RELEASE_SHIMMER_DURATION := 0.24
+const BOTTLE_CAPACITY := 4.0
 
 var _bottle: Control
 var _completed: bool = false
@@ -203,7 +204,7 @@ func _draw_release_shimmer(
 func _draw() -> void:
 	if not is_instance_valid(_bottle):
 		return
-	if float(_bottle.get("_liquid_level")) < float(_bottle.get("CAPACITY")) - 0.001:
+	if float(_bottle.get("_liquid_level")) < BOTTLE_CAPACITY - 0.001:
 		return
 	if _progress <= 0.001 and not _release_shimmer_active:
 		return
