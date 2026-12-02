@@ -140,11 +140,11 @@
       C39 101 35 108 34 122 Z"
       fill="url(#shoulderReflection)"/>
     <!-- Extremely faint front catchlight where the straight neck rolls into the shoulder. -->
-    <path d="M59 113
-      C65 120 72 123 80 124
-      C88 123 95 120 101 113
-      C97 123 90 128 80 129
-      C70 128 63 123 59 113 Z"
+    <path d="M59 155
+      C65 162 72 165 80 166
+      C88 165 95 162 101 155
+      C97 165 90 170 80 171
+      C70 170 63 165 59 155 Z"
       fill="url(#neckFrontGlint)"/>
 
     <path d="M31 118 C31 152 30 190 31 231"
