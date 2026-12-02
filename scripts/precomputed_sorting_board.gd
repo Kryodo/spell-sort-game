@@ -944,8 +944,9 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_pour_direction = direction
 	var staging_position: Vector2 = desired_source_mouth - source.call("get_mouth_local_for_pose", pour_pose, POUR_DRAW_SCALE)
 	var target_original_z: int = target.z_index
-	# Keep the receiver above the moving stream while the source pours.
-	target.z_index = 7
+	# Layer the moving stream between both vials' glass artwork and front lips.
+	# The source is already lifted above the board; place the receiver one layer above it.
+	target.z_index = source.z_index + 1
 	target.call("set_front_mouth_lip_active", true)
 
 	source.call("set_drag_motion", false)
@@ -995,6 +996,17 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	_stream_vertices.resize(STREAM_POINT_COUNT * STREAM_RAIL_OFFSETS.size())
 	_stream_colors.clear()
 	_stream_indices.clear()
+
+	# Source artwork is at source.z_index and its foreground lip is +6.
+	# The receiver artwork is +1 and its foreground lip is therefore +7.
+	# Keep the liquid body and its small effects between those glass layers.
+	var stream_z_index: int = source.z_index + 2
+	_stream_shape.z_index = stream_z_index
+	_stream_glint.z_index = stream_z_index + 1
+	for drop in _stream_drops:
+		drop.z_index = stream_z_index + 1
+	_splash_ring.z_index = stream_z_index + 2
+
 	_stream_shape.visible = true
 	_stream_glint.visible = not DEBUG_BARE_POUR_STREAM
 	_update_stream()
