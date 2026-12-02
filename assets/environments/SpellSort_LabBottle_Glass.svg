@@ -31,18 +31,6 @@
       <stop offset=".82" stop-color="#67b9ed" stop-opacity=".28"/>
       <stop offset="1" stop-color="#a1e5ff" stop-opacity=".40"/>
     </linearGradient>
-    <linearGradient id="rightPlaneReflection" x1="0" y1="0" x2="1" y2=".35">
-      <stop offset="0" stop-color="#a9bac8" stop-opacity=".12"/>
-      <stop offset=".24" stop-color="#dce6ed" stop-opacity=".34"/>
-      <stop offset=".52" stop-color="#edf2f5" stop-opacity=".48"/>
-      <stop offset=".78" stop-color="#c4d2dc" stop-opacity=".35"/>
-      <stop offset="1" stop-color="#8199aa" stop-opacity=".12"/>
-    </linearGradient>
-    <linearGradient id="rightLineReflection" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#9eafbb" stop-opacity=".18"/>
-      <stop offset=".48" stop-color="#e2eaf0" stop-opacity=".42"/>
-      <stop offset="1" stop-color="#8fa4b3" stop-opacity=".16"/>
-    </linearGradient>
     <linearGradient id="shoulderReflection" x1="0" y1="0" x2="1" y2=".5">
       <stop offset="0" stop-color="#a3eaff" stop-opacity=".68"/>
       <stop offset=".45" stop-color="#4b9fe3" stop-opacity=".28"/>
@@ -140,20 +128,9 @@
       C123 330 130 320 132 304
       C136 273 135 150 132 118 Z"
       fill="url(#rightReflection)"/>
-    <!-- Broad reflected light plane follows the shoulder into the rounded
-         upper body. The face stays readable while its width rolls into glass. -->
-    <path d="M91 126
-      C98 117 108 115 115 121
-      C120 125 121 131 118 139
-      L109 166
-      C108 170 104 171 101 167
-      C99 156 95 146 90 138
-      C88 134 89 130 91 126 Z"
-      fill="url(#rightPlaneReflection)"/>
-
-    <!-- A short, straight reflected glint continues the same vertical axis. -->
-    <path d="M101 178 L112 178 L112 194 L101 194 Z"
-      fill="url(#rightLineReflection)"/>
+    <path d="M126 150 C129 180 129 209 128 239
+      C126 228 124 213 124 196 C124 177 124 162 126 150 Z"
+      fill="url(#rightReflection)" opacity=".8"/>
 
     <!-- Curved shoulder catchlight gives the neck-to-body transition volume. -->
     <path d="M30 114
