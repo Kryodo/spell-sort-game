@@ -161,6 +161,10 @@ const LIQUID_GRAVITY_SOLVE_STEPS := 12
 
 const LIQUID_TILT_CACHE_EPSILON := 0.004
 
+# Extend the pour outlet just beyond the foreground edge of the opening.
+# This local gravity-normal offset becomes a small screen-down clearance after the bottle pose is applied.
+const POUR_OUTLET_FRONT_CLEARANCE := 4.5
+
 const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 
 # The SVG is the sole source of glass highlights. This experiment draws no
@@ -1668,7 +1672,7 @@ func get_pour_outlet_position_in_parent() -> Vector2:
 	var rect := _get_vessel_rect()
 	var frame: Dictionary = _get_liquid_gravity_frame(rect, _tilt)
 	var normal: Vector2 = frame["normal"]
-	var outlet_local: Vector2 = _get_pour_outlet_local(rect) + normal * 2.1
+	var outlet_local: Vector2 = _get_pour_outlet_local(rect) + normal * POUR_OUTLET_FRONT_CLEARANCE
 	return position + get_point_local_for_pose(
 		outlet_local,
 		Vector2(_lift, _tilt),
