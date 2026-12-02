@@ -32,14 +32,14 @@
       <stop offset="1" stop-color="#a1e5ff" stop-opacity=".40"/>
     </linearGradient>
     <linearGradient id="rightPlaneReflection" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f1f5f7" stop-opacity=".38"/>
-      <stop offset=".42" stop-color="#dce6ed" stop-opacity=".31"/>
-      <stop offset="1" stop-color="#a9c2d7" stop-opacity=".19"/>
+      <stop offset="0" stop-color="#bac7d1" stop-opacity=".44"/>
+      <stop offset=".48" stop-color="#c5cfd7" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#9aabb9" stop-opacity=".42"/>
     </linearGradient>
     <linearGradient id="rightLineReflection" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#d9e5ed" stop-opacity=".22"/>
-      <stop offset=".5" stop-color="#edf3f6" stop-opacity=".28"/>
-      <stop offset="1" stop-color="#a9c8df" stop-opacity=".20"/>
+      <stop offset="0" stop-color="#9eafbb" stop-opacity=".40"/>
+      <stop offset=".5" stop-color="#c3cdd5" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#8fa4b3" stop-opacity=".40"/>
     </linearGradient>
     <linearGradient id="shoulderReflection" x1="0" y1="0" x2="1" y2=".5">
       <stop offset="0" stop-color="#a3eaff" stop-opacity=".68"/>
@@ -138,19 +138,19 @@
       C123 330 130 320 132 304
       C136 273 135 150 132 118 Z"
       fill="url(#rightReflection)"/>
-    <!-- A clean reflected pane, angled with the rounded shoulder and kept
-         clearly inside the bottle wall. Its pale face is defined, not hazy. -->
-    <path d="M88 128
-      C95 122 103 120 109 122
-      L116 129
-      L108 149
-      Q107 152 104 150
-      L91 144
-      Q88 142 88 139 Z"
+    <!-- Broad glass reflection: a distinct angled light plane with softly
+         rounded corners, placed well inside the right wall of the bottle. -->
+    <path d="M89 145
+      C97 138 109 132 118 135
+      Q121 136 120 140
+      L111 168
+      Q110 172 106 170
+      L90 160
+      Q87 158 88 153 Z"
       fill="url(#rightPlaneReflection)"/>
 
-    <!-- A separate compact rectangular reflection, aligned below the pane. -->
-    <path d="M99 158 L109 158 L109 173 L99 173 Z"
+    <!-- Small straight continuation below, separated by a clear glass gap. -->
+    <path d="M100 180 L112 180 L112 201 L100 201 Z"
       fill="url(#rightLineReflection)"/>
 
     <!-- Curved shoulder catchlight gives the neck-to-body transition volume. -->
