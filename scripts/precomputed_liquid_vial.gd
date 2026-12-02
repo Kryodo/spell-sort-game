@@ -2237,7 +2237,7 @@ func _get_cached_pour_wall_offset(tangent_distance: float) -> float:
 	var low_index: int = 0
 	var high_index: int = last_index
 	while high_index - low_index > 1:
-		var middle_index: int = (low_index + high_index) / 2
+		var middle_index: int = floori(float(low_index + high_index) * 0.5)
 		if _cached_pour_wall_profile[middle_index].x < tangent_distance:
 			low_index = middle_index
 		else:
@@ -2745,9 +2745,12 @@ func _get_gravity_boundary_offset(
 
 
 
-func _get_liquid_boundary_curve_depth(_fill_units: float) -> float:
-	# Every interface, including the exposed top, uses the chamber floor's
-	# shared elliptical depth so adjacent surfaces have one consistent profile.
+func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
+	# Internal colour interfaces share the chamber floor's elliptical profile.
+	# At full capacity, preserve the original flat top boundary; its exposed
+	# ellipse is centred on that plane instead of becoming another bowl.
+	if fill_units >= float(CAPACITY) - 0.0001:
+		return 0.0
 	return _cached_liquid_floor_depth
 
 
@@ -4461,6 +4464,11 @@ func _build_cached_liquid_band_base(
 	is_surface: bool
 ) -> Array[Dictionary]:
 	var top_curve_depth: float = _get_liquid_boundary_curve_depth(top_units)
+	var surface_depth: float = (
+		top_curve_depth
+		if top_curve_depth > 0.001
+		else clampf(rect.size.y * 0.032, 5.0, 10.0)
+	)
 	var top_channel_weight: float = _get_pouring_boundary_weight(top_units)
 	var top_wall_clearance: float = _get_pouring_boundary_clearance(top_units)
 	var top_offset: float = _get_cached_boundary_offset(
@@ -4592,7 +4600,7 @@ func _build_cached_liquid_band_base(
 			"surface_radius_x": surface_radius_x,
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
-			"surface_depth": top_curve_depth,
+			"surface_depth": surface_depth,
 			"boundary_tangent_center": (tangent_range.x + tangent_range.y) * 0.5,
 			"boundary_tangent_half_span": maxf(
 				1.0,
