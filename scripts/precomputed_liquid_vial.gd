@@ -2013,16 +2013,121 @@ func _get_pour_boundary_sample_distance(
 
 
 func _get_liquid_boundary_normalized_distance(
-	frame: Dictionary,
+	boundary_tangent_range: Vector2,
 	tangent_distance: float
 ) -> float:
-	var tangent_centre: float = float(frame["tangent_center"])
-	var tangent_half_span: float = maxf(1.0, float(frame["tangent_half_span"]))
+	var tangent_centre: float = (boundary_tangent_range.x + boundary_tangent_range.y) * 0.5
+	var tangent_half_span: float = maxf(
+		1.0,
+		(boundary_tangent_range.y - boundary_tangent_range.x) * 0.5
+	)
 	return clampf(
 		(tangent_distance - tangent_centre) / tangent_half_span,
 		-1.0,
 		1.0
 	)
+
+
+
+func _is_liquid_boundary_plane_inside(
+	chamber_polygon: PackedVector2Array,
+	frame: Dictionary,
+	boundary_offset: float,
+	tangent_distance: float
+) -> bool:
+	var candidate: Vector2 = (
+		frame["centre"]
+		+ frame["tangent"] * tangent_distance
+		+ frame["normal"] * (boundary_offset + 0.25)
+	)
+	return Geometry2D.is_point_in_polygon(candidate, chamber_polygon)
+
+
+
+func _get_liquid_boundary_tangent_range(
+	chamber_polygon: PackedVector2Array,
+	frame: Dictionary,
+	boundary_offset: float
+) -> Vector2:
+	# The ellipse endpoints sit where the uncurved boundary plane meets the
+	# chamber walls. Derive that span independently for each fill height and
+	# tilt, then normalize the curved boundary between those exact endpoints.
+	var sample_count: int = _get_liquid_boundary_sample_count(frame)
+	var sample_min: float = (
+		float(frame["tangent_min"]) - LIQUID_BOUNDARY_MARGIN_PIXELS
+	)
+	var sample_max: float = (
+		float(frame["tangent_max"]) + LIQUID_BOUNDARY_MARGIN_PIXELS
+	)
+	var previous_distance: float = sample_min
+	var previous_inside: bool = _is_liquid_boundary_plane_inside(
+		chamber_polygon,
+		frame,
+		boundary_offset,
+		previous_distance
+	)
+	var first_inside: float = sample_min if previous_inside else INF
+	var last_inside: float = -INF
+	var has_entered: bool = previous_inside
+
+	for sample_index in range(1, sample_count + 1):
+		var distance: float = lerpf(
+			sample_min,
+			sample_max,
+			float(sample_index) / float(sample_count)
+		)
+		var inside: bool = _is_liquid_boundary_plane_inside(
+			chamber_polygon,
+			frame,
+			boundary_offset,
+			distance
+		)
+
+		if inside and not has_entered:
+			var entry_outside: float = previous_distance
+			var entry_inside: float = distance
+			for _iteration in range(12):
+				var entry_middle: float = (entry_outside + entry_inside) * 0.5
+				if _is_liquid_boundary_plane_inside(
+					chamber_polygon,
+					frame,
+					boundary_offset,
+					entry_middle
+				):
+					entry_inside = entry_middle
+				else:
+					entry_outside = entry_middle
+			first_inside = entry_inside
+			has_entered = true
+
+		if inside:
+			last_inside = distance
+		elif has_entered and previous_inside:
+			var exit_inside: float = previous_distance
+			var exit_outside: float = distance
+			for _iteration in range(12):
+				var exit_middle: float = (exit_inside + exit_outside) * 0.5
+				if _is_liquid_boundary_plane_inside(
+					chamber_polygon,
+					frame,
+					boundary_offset,
+					exit_middle
+				):
+					exit_inside = exit_middle
+				else:
+					exit_outside = exit_middle
+			last_inside = exit_inside
+			break
+
+		previous_distance = distance
+		previous_inside = inside
+
+	if first_inside == INF or last_inside <= first_inside:
+		return Vector2(
+			float(frame["tangent_min"]),
+			float(frame["tangent_max"])
+		)
+	return Vector2(first_inside, last_inside)
 
 
 
@@ -2176,6 +2281,11 @@ func _build_gravity_half_plane(
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var sample_count: int = _get_liquid_boundary_sample_count(frame)
+	var boundary_tangent_range: Vector2 = _get_liquid_boundary_tangent_range(
+		_cached_chamber_polygon,
+		frame,
+		offset
+	)
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
 
@@ -2186,7 +2296,7 @@ func _build_gravity_half_plane(
 			sample_count
 		)
 		var u: float = _get_liquid_boundary_normalized_distance(
-			frame,
+			boundary_tangent_range,
 			tangent_distance
 		)
 		var curve: float = _get_liquid_boundary_curve_offset(u, curve_depth)
@@ -2437,6 +2547,11 @@ func _get_reference_liquid_area(
 	)
 	var offset: float = reference_y - centre.y - curve_depth
 	var sample_count: int = _get_liquid_boundary_sample_count(frame)
+	var boundary_tangent_range: Vector2 = _get_liquid_boundary_tangent_range(
+		chamber_polygon,
+		frame,
+		offset
+	)
 	var boundary_start: float = (
 		float(frame["tangent_min"]) - LIQUID_BOUNDARY_MARGIN_PIXELS
 	)
@@ -2451,7 +2566,7 @@ func _get_reference_liquid_area(
 			float(sample_index) / float(sample_count)
 		)
 		var normalized_distance: float = _get_liquid_boundary_normalized_distance(
-			frame,
+			boundary_tangent_range,
 			tangent_distance
 		)
 		var curve: float = _get_liquid_boundary_curve_offset(
@@ -2743,116 +2858,18 @@ func _build_cached_liquid_band(
 
 
 
-func _is_liquid_surface_candidate_inside(
-	chamber_polygon: PackedVector2Array,
-	frame: Dictionary,
-	boundary_offset: float,
-	curve_depth: float,
-	tangent_distance: float
-) -> bool:
-	var centre: Vector2 = frame["centre"]
-	var tangent: Vector2 = frame["tangent"]
-	var normal: Vector2 = frame["normal"]
-	var normalized_distance: float = _get_liquid_boundary_normalized_distance(
-		frame,
-		tangent_distance
-	)
-	var curve: float = _get_liquid_boundary_curve_offset(
-		normalized_distance,
-		curve_depth
-	)
-	var candidate: Vector2 = (
-		centre
-		+ tangent * tangent_distance
-		+ normal * (boundary_offset + curve + 0.25)
-	)
-	return Geometry2D.is_point_in_polygon(candidate, chamber_polygon)
-
-
-
 func _get_surface_tangent_range(
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
 	boundary_offset: float,
-	curve_depth: float
+	_curve_depth: float
 ) -> Vector2:
-	var sample_count: int = _get_liquid_boundary_sample_count(frame)
-	var sample_min: float = (
-		float(frame["tangent_min"]) - LIQUID_BOUNDARY_MARGIN_PIXELS
-	)
-	var sample_max: float = (
-		float(frame["tangent_max"]) + LIQUID_BOUNDARY_MARGIN_PIXELS
-	)
-	var previous_distance: float = sample_min
-	var previous_inside: bool = _is_liquid_surface_candidate_inside(
+	# The surface ellipse and body use precisely the same wall intersections.
+	return _get_liquid_boundary_tangent_range(
 		chamber_polygon,
 		frame,
-		boundary_offset,
-		curve_depth,
-		previous_distance
+		boundary_offset
 	)
-	var first_inside: float = sample_min if previous_inside else INF
-	var last_inside: float = -INF
-	var has_entered: bool = previous_inside
-
-	for sample_index in range(1, sample_count + 1):
-		var distance: float = lerpf(
-			sample_min,
-			sample_max,
-			float(sample_index) / float(sample_count)
-		)
-		var inside: bool = _is_liquid_surface_candidate_inside(
-			chamber_polygon,
-			frame,
-			boundary_offset,
-			curve_depth,
-			distance
-		)
-
-		if inside and not has_entered:
-			var outside_edge: float = previous_distance
-			var inside_edge: float = distance
-			for _iteration in range(12):
-				var middle: float = (outside_edge + inside_edge) * 0.5
-				if _is_liquid_surface_candidate_inside(
-					chamber_polygon,
-					frame,
-					boundary_offset,
-					curve_depth,
-					middle
-				):
-					inside_edge = middle
-				else:
-					outside_edge = middle
-			first_inside = inside_edge
-			has_entered = true
-
-		if inside:
-			last_inside = distance
-		elif has_entered and previous_inside:
-			var inside_edge: float = previous_distance
-			var outside_edge: float = distance
-			for _iteration in range(12):
-				var middle: float = (inside_edge + outside_edge) * 0.5
-				if _is_liquid_surface_candidate_inside(
-					chamber_polygon,
-					frame,
-					boundary_offset,
-					curve_depth,
-					middle
-				):
-					inside_edge = middle
-				else:
-					outside_edge = middle
-			last_inside = inside_edge
-			break
-
-		previous_distance = distance
-		previous_inside = inside
-
-	if first_inside == INF or last_inside <= first_inside:
-		return Vector2.ZERO
-	return Vector2(first_inside, last_inside)
 
 
 
@@ -4563,8 +4580,11 @@ func _build_cached_liquid_band_base(
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
 			"surface_depth": top_curve_depth,
-			"boundary_tangent_center": float(frame["tangent_center"]),
-			"boundary_tangent_half_span": float(frame["tangent_half_span"]),
+			"boundary_tangent_center": (tangent_range.x + tangent_range.y) * 0.5,
+			"boundary_tangent_half_span": maxf(
+				1.0,
+				(tangent_range.y - tangent_range.x) * 0.5
+			),
 			"is_surface": is_surface and piece_index == 0,
 			"is_top_essence": is_surface
 		})
