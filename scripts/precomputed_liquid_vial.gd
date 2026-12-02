@@ -2029,105 +2029,62 @@ func _get_liquid_boundary_normalized_distance(
 
 
 
-func _is_liquid_boundary_plane_inside(
-	chamber_polygon: PackedVector2Array,
-	frame: Dictionary,
-	boundary_offset: float,
-	tangent_distance: float
-) -> bool:
-	var candidate: Vector2 = (
-		frame["centre"]
-		+ frame["tangent"] * tangent_distance
-		+ frame["normal"] * (boundary_offset + 0.25)
-	)
-	return Geometry2D.is_point_in_polygon(candidate, chamber_polygon)
-
-
-
 func _get_liquid_boundary_tangent_range(
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
 	boundary_offset: float
 ) -> Vector2:
-	# The ellipse endpoints sit where the uncurved boundary plane meets the
-	# chamber walls. Derive that span independently for each fill height and
-	# tilt, then normalize the curved boundary between those exact endpoints.
-	var sample_count: int = _get_liquid_boundary_sample_count(frame)
-	var sample_min: float = (
-		float(frame["tangent_min"]) - LIQUID_BOUNDARY_MARGIN_PIXELS
-	)
-	var sample_max: float = (
-		float(frame["tangent_max"]) + LIQUID_BOUNDARY_MARGIN_PIXELS
-	)
-	var previous_distance: float = sample_min
-	var previous_inside: bool = _is_liquid_boundary_plane_inside(
-		chamber_polygon,
-		frame,
-		boundary_offset,
-		previous_distance
-	)
-	var first_inside: float = sample_min if previous_inside else INF
-	var last_inside: float = -INF
-	var has_entered: bool = previous_inside
+	# Intersect the uncurved boundary plane with the actual inner chamber
+	# polygon. This gives exact, fill-specific ellipse endpoints in O(n)
+	# without repeatedly point-sampling the whole polygon during volume solves.
+	var centre: Vector2 = frame["centre"]
+	var tangent: Vector2 = frame["tangent"]
+	var normal: Vector2 = frame["normal"]
+	var minimum_distance: float = INF
+	var maximum_distance: float = -INF
 
-	for sample_index in range(1, sample_count + 1):
-		var distance: float = lerpf(
-			sample_min,
-			sample_max,
-			float(sample_index) / float(sample_count)
+	for edge_index in range(chamber_polygon.size()):
+		var first: Vector2 = chamber_polygon[edge_index]
+		var second: Vector2 = chamber_polygon[
+			(edge_index + 1) % chamber_polygon.size()
+		]
+		var first_relative: Vector2 = first - centre
+		var second_relative: Vector2 = second - centre
+		var first_normal: float = first_relative.dot(normal)
+		var second_normal: float = second_relative.dot(normal)
+		var first_tangent: float = first_relative.dot(tangent)
+		var second_tangent: float = second_relative.dot(tangent)
+		var normal_delta: float = second_normal - first_normal
+
+		if absf(normal_delta) <= 0.0001:
+			if absf(boundary_offset - first_normal) <= 0.001:
+				minimum_distance = minf(
+					minimum_distance,
+					minf(first_tangent, second_tangent)
+				)
+				maximum_distance = maxf(
+					maximum_distance,
+					maxf(first_tangent, second_tangent)
+				)
+			continue
+
+		var edge_weight: float = (boundary_offset - first_normal) / normal_delta
+		if edge_weight < -0.0001 or edge_weight > 1.0001:
+			continue
+		var intersection_distance: float = lerpf(
+			first_tangent,
+			second_tangent,
+			clampf(edge_weight, 0.0, 1.0)
 		)
-		var inside: bool = _is_liquid_boundary_plane_inside(
-			chamber_polygon,
-			frame,
-			boundary_offset,
-			distance
-		)
+		minimum_distance = minf(minimum_distance, intersection_distance)
+		maximum_distance = maxf(maximum_distance, intersection_distance)
 
-		if inside and not has_entered:
-			var entry_outside: float = previous_distance
-			var entry_inside: float = distance
-			for _iteration in range(12):
-				var entry_middle: float = (entry_outside + entry_inside) * 0.5
-				if _is_liquid_boundary_plane_inside(
-					chamber_polygon,
-					frame,
-					boundary_offset,
-					entry_middle
-				):
-					entry_inside = entry_middle
-				else:
-					entry_outside = entry_middle
-			first_inside = entry_inside
-			has_entered = true
-
-		if inside:
-			last_inside = distance
-		elif has_entered and previous_inside:
-			var exit_inside: float = previous_distance
-			var exit_outside: float = distance
-			for _iteration in range(12):
-				var exit_middle: float = (exit_inside + exit_outside) * 0.5
-				if _is_liquid_boundary_plane_inside(
-					chamber_polygon,
-					frame,
-					boundary_offset,
-					exit_middle
-				):
-					exit_inside = exit_middle
-				else:
-					exit_outside = exit_middle
-			last_inside = exit_inside
-			break
-
-		previous_distance = distance
-		previous_inside = inside
-
-	if first_inside == INF or last_inside <= first_inside:
+	if minimum_distance == INF or maximum_distance <= minimum_distance:
 		return Vector2(
 			float(frame["tangent_min"]),
 			float(frame["tangent_max"])
 		)
-	return Vector2(first_inside, last_inside)
+	return Vector2(minimum_distance, maximum_distance)
 
 
 
