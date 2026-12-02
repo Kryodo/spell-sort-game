@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="170" viewBox="40 600 640 170">
+<defs>
+    <linearGradient id="sanctuary" x1="0" y1="0" x2="0.08" y2="1">
+      <stop offset="0" stop-color="#1b1b13"/>
+      <stop offset="0.38" stop-color="#171a13"/>
+      <stop offset="0.72" stop-color="#101711"/>
+      <stop offset="1" stop-color="#090f0c"/>
+    </linearGradient>
+    <radialGradient id="warmAtmosphere" cx="50%" cy="39%" r="57%">
+      <stop offset="0" stop-color="#85704b" stop-opacity="0.16"/>
+      <stop offset="0.48" stop-color="#5a6540" stop-opacity="0.075"/>
+      <stop offset="1" stop-color="#0b120d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="archRecess" cx="48%" cy="36%" r="66%">
+      <stop offset="0" stop-color="#25281b"/>
+      <stop offset="0.54" stop-color="#141b13"/>
+      <stop offset="1" stop-color="#090f0c"/>
+    </radialGradient>
+    <linearGradient id="archStone" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#37392a"/>
+      <stop offset="0.28" stop-color="#57513a"/>
+      <stop offset="0.52" stop-color="#494b32"/>
+      <stop offset="0.78" stop-color="#514b35"/>
+      <stop offset="1" stop-color="#282d21"/>
+    </linearGradient>
+    <linearGradient id="carvedWood" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#856441"/>
+      <stop offset="0.28" stop-color="#58452f"/>
+      <stop offset="0.68" stop-color="#3b3022"/>
+      <stop offset="1" stop-color="#211e16"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#c1a06a"/>
+      <stop offset="0.34" stop-color="#91744a"/>
+      <stop offset="0.7" stop-color="#5b4b32"/>
+      <stop offset="1" stop-color="#ad8c58"/>
+    </linearGradient>
+    <radialGradient id="atlasInterior" cx="42%" cy="30%" r="74%">
+      <stop offset="0" stop-color="#35402d"/>
+      <stop offset="0.45" stop-color="#1d291e"/>
+      <stop offset="1" stop-color="#0c1511"/>
+    </radialGradient>
+    <linearGradient id="tabletop" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0" stop-color="#655039"/>
+      <stop offset="0.22" stop-color="#493925"/>
+      <stop offset="0.72" stop-color="#30291d"/>
+      <stop offset="1" stop-color="#211e17"/>
+    </linearGradient>
+    <linearGradient id="tableFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b5134"/>
+      <stop offset="0.18" stop-color="#463523"/>
+      <stop offset="0.65" stop-color="#2a241b"/>
+      <stop offset="1" stop-color="#121813"/>
+    </linearGradient>
+    <radialGradient id="tableWarmth" cx="50%" cy="26%" r="72%">
+      <stop offset="0" stop-color="#c18d4d" stop-opacity="0.12"/>
+      <stop offset="0.58" stop-color="#9c7041" stop-opacity="0.045"/>
+      <stop offset="1" stop-color="#9c7041" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#273627"/>
+      <stop offset="0.55" stop-color="#17251a"/>
+      <stop offset="1" stop-color="#0b140e"/>
+    </linearGradient>
+    <radialGradient id="sconceGlow">
+      <stop offset="0" stop-color="#e2ad63" stop-opacity="0.28"/>
+      <stop offset="0.38" stop-color="#c48b4e" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#bd8146" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vignette" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#030705" stop-opacity="0.72"/>
+      <stop offset="0.28" stop-color="#030705" stop-opacity="0"/>
+      <stop offset="0.72" stop-color="#030705" stop-opacity="0"/>
+      <stop offset="1" stop-color="#030705" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="candleWax" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#806d4d"/>
+      <stop offset="0.24" stop-color="#c5ae7a"/>
+      <stop offset="0.62" stop-color="#d7c391"/>
+      <stop offset="1" stop-color="#766345"/>
+    </linearGradient>
+    <linearGradient id="candleBrass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#b99a61"/>
+      <stop offset="0.48" stop-color="#6f5837"/>
+      <stop offset="1" stop-color="#30291d"/>
+    </linearGradient>
+  </defs>
+
+<!-- A pair of organic, inset side forms creates depth without filling the arch -->
+  <path d="M44 748C93 706 106 657 95 608C143 646 157 711 129 762Z" fill="#0a120d" opacity="0.85"/>
+  <path d="M676 748C627 706 614 657 625 608C577 646 563 711 591 762Z" fill="#090f0c" opacity="0.86"/>
+  <path d="M58 728C86 690 95 655 89 625M662 728C634 690 625 655 631 625"
+        fill="none" stroke="#64714a" stroke-opacity="0.13" stroke-width="3"/>
+</svg>

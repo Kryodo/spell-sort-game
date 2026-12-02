@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="440" viewBox="0 740 720 440">
+<defs>
+    <linearGradient id="sanctuary" x1="0" y1="0" x2="0.08" y2="1">
+      <stop offset="0" stop-color="#1b1b13"/>
+      <stop offset="0.38" stop-color="#171a13"/>
+      <stop offset="0.72" stop-color="#101711"/>
+      <stop offset="1" stop-color="#090f0c"/>
+    </linearGradient>
+    <radialGradient id="warmAtmosphere" cx="50%" cy="39%" r="57%">
+      <stop offset="0" stop-color="#85704b" stop-opacity="0.16"/>
+      <stop offset="0.48" stop-color="#5a6540" stop-opacity="0.075"/>
+      <stop offset="1" stop-color="#0b120d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="archRecess" cx="48%" cy="36%" r="66%">
+      <stop offset="0" stop-color="#25281b"/>
+      <stop offset="0.54" stop-color="#141b13"/>
+      <stop offset="1" stop-color="#090f0c"/>
+    </radialGradient>
+    <linearGradient id="archStone" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#37392a"/>
+      <stop offset="0.28" stop-color="#57513a"/>
+      <stop offset="0.52" stop-color="#494b32"/>
+      <stop offset="0.78" stop-color="#514b35"/>
+      <stop offset="1" stop-color="#282d21"/>
+    </linearGradient>
+    <linearGradient id="carvedWood" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#856441"/>
+      <stop offset="0.28" stop-color="#58452f"/>
+      <stop offset="0.68" stop-color="#3b3022"/>
+      <stop offset="1" stop-color="#211e16"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#c1a06a"/>
+      <stop offset="0.34" stop-color="#91744a"/>
+      <stop offset="0.7" stop-color="#5b4b32"/>
+      <stop offset="1" stop-color="#ad8c58"/>
+    </linearGradient>
+    <radialGradient id="atlasInterior" cx="42%" cy="30%" r="74%">
+      <stop offset="0" stop-color="#35402d"/>
+      <stop offset="0.45" stop-color="#1d291e"/>
+      <stop offset="1" stop-color="#0c1511"/>
+    </radialGradient>
+    <linearGradient id="tabletop" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0" stop-color="#655039"/>
+      <stop offset="0.22" stop-color="#493925"/>
+      <stop offset="0.72" stop-color="#30291d"/>
+      <stop offset="1" stop-color="#211e17"/>
+    </linearGradient>
+    <linearGradient id="tableFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b5134"/>
+      <stop offset="0.18" stop-color="#463523"/>
+      <stop offset="0.65" stop-color="#2a241b"/>
+      <stop offset="1" stop-color="#121813"/>
+    </linearGradient>
+    <radialGradient id="tableWarmth" cx="50%" cy="26%" r="72%">
+      <stop offset="0" stop-color="#c18d4d" stop-opacity="0.12"/>
+      <stop offset="0.58" stop-color="#9c7041" stop-opacity="0.045"/>
+      <stop offset="1" stop-color="#9c7041" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#273627"/>
+      <stop offset="0.55" stop-color="#17251a"/>
+      <stop offset="1" stop-color="#0b140e"/>
+    </linearGradient>
+    <radialGradient id="sconceGlow">
+      <stop offset="0" stop-color="#e2ad63" stop-opacity="0.28"/>
+      <stop offset="0.38" stop-color="#c48b4e" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#bd8146" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vignette" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#030705" stop-opacity="0.72"/>
+      <stop offset="0.28" stop-color="#030705" stop-opacity="0"/>
+      <stop offset="0.72" stop-color="#030705" stop-opacity="0"/>
+      <stop offset="1" stop-color="#030705" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="candleWax" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#806d4d"/>
+      <stop offset="0.24" stop-color="#c5ae7a"/>
+      <stop offset="0.62" stop-color="#d7c391"/>
+      <stop offset="1" stop-color="#766345"/>
+    </linearGradient>
+    <linearGradient id="candleBrass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#b99a61"/>
+      <stop offset="0.48" stop-color="#6f5837"/>
+      <stop offset="1" stop-color="#30291d"/>
+    </linearGradient>
+  </defs>
+
+<!-- Workbench legs and apron, kept mostly in shadow -->
+  <path d="M75 946L645 946L622 1165L98 1165Z" fill="#090f0c" opacity="0.88"/>
+  <path d="M108 955L157 955L147 1167L112 1167Z" fill="#171c14"/>
+  <path d="M563 955L612 955L608 1167L573 1167Z" fill="#131a13"/>
+  <path d="M94 949C204 971 512 971 626 949L614 1092C501 1111 219 1111 106 1092Z"
+        fill="url(#tableFront)" stroke="#886b43" stroke-opacity="0.26" stroke-width="3"/>
+  <path d="M111 978C220 994 500 994 609 978" fill="none" stroke="#b18c59" stroke-opacity="0.22" stroke-width="3"/>
+  <path d="M121 1051C240 1064 480 1064 599 1051" fill="none" stroke="#130f0a" stroke-opacity="0.56" stroke-width="4"/>
+  <path d="M138 1080C257 1090 463 1090 582 1080" fill="none" stroke="#a17b4b" stroke-opacity="0.11" stroke-width="2"/>
+
+  <!-- Broad, softly curved walnut work surface -->
+  <ellipse cx="360" cy="882" rx="360" ry="135" fill="#020605" opacity="0.48"/>
+  <path d="M24 808C130 772 584 772 696 808C711 845 714 909 704 944C579 976 142 976 16 944C7 907 11 844 24 808Z"
+        fill="#0b100d" stroke="#8c6b43" stroke-opacity="0.44" stroke-width="5"/>
+  <path d="M31 813C143 785 577 785 689 813C699 850 701 906 693 934C572 961 149 961 27 934C19 905 20 851 31 813Z"
+        fill="url(#tabletop)"/>
+  <path d="M48 823C163 802 559 802 672 823C679 850 681 900 675 922C558 944 164 944 44 922C37 896 39 851 48 823Z"
+        fill="url(#tableWarmth)"/>
+  <path d="M42 825C174 803 548 803 677 825" fill="none" stroke="#d2aa70" stroke-opacity="0.27" stroke-width="3"/>
+  <path d="M28 936C163 962 559 962 694 936" fill="none" stroke="#c49b62" stroke-opacity="0.30" stroke-width="4"/>
+  <path d="M29 947C166 974 553 974 691 947" fill="none" stroke="#120f0a" stroke-opacity="0.82" stroke-width="8"/>
+
+  <!-- Restrained wood grain, following the table's curvature -->
+  <g fill="none" stroke="#d0a16a" stroke-opacity="0.075" stroke-width="2">
+    <path d="M105 850C214 832 303 834 356 840"/>
+    <path d="M386 839C482 834 568 839 632 852"/>
+    <path d="M92 894C198 884 269 887 323 894"/>
+    <path d="M396 899C496 887 564 892 640 903"/>
+  </g>
+  <path d="M360 851C398 850 424 861 439 881C415 897 391 902 360 899C329 902 305 897 281 881C296 861 322 850 360 851Z"
+        fill="none" stroke="#c09a63" stroke-opacity="0.15" stroke-width="2"/>
+  <path d="M360 861L370 875L360 889L350 875Z" fill="#c6a36a" fill-opacity="0.12"/>
+
+  <!-- A grounded wax candle in a small aged-brass holder on the workbench -->
+</svg>
