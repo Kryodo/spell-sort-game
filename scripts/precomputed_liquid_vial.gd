@@ -120,7 +120,11 @@ const REFLECTION_BRIDGE_RATIO := 0.035
 
 const CENTRE_SEED_SEARCH_RATIO := 0.12
 
-const LIQUID_SURFACE_SAMPLES := 128
+const LIQUID_SURFACE_MIN_SAMPLES := 48
+
+const LIQUID_SURFACE_MAX_SAMPLES := 256
+
+const LIQUID_SURFACE_MAX_STEP_PIXELS := 0.75
 
 const LIQUID_SIDE_SAMPLES := 32
 
@@ -2029,6 +2033,31 @@ func _get_liquid_boundary_normalized_distance(
 
 
 
+func _get_liquid_surface_sample_count(radius_x: float, radius_y: float) -> int:
+	# Ramanujan's ellipse-perimeter approximation keeps surface vertices about
+	# one rendered pixel apart at every vial size without oversampling tiny vials.
+	var major_radius: float = maxf(radius_x, radius_y)
+	var minor_radius: float = minf(radius_x, radius_y)
+	var perimeter_term: float = maxf(
+		0.0,
+		(3.0 * major_radius + minor_radius)
+		* (major_radius + 3.0 * minor_radius)
+	)
+	var perimeter: float = PI * (
+		3.0 * (major_radius + minor_radius)
+		- sqrt(perimeter_term)
+	)
+	var sample_count: int = clampi(
+		ceili(perimeter / LIQUID_SURFACE_MAX_STEP_PIXELS),
+		LIQUID_SURFACE_MIN_SAMPLES,
+		LIQUID_SURFACE_MAX_SAMPLES
+	)
+	if sample_count % 2 != 0:
+		sample_count = mini(LIQUID_SURFACE_MAX_SAMPLES, sample_count + 1)
+	return sample_count
+
+
+
 func _get_liquid_boundary_tangent_range(
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
@@ -2914,8 +2943,12 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 	var surface_polygon := PackedVector2Array()
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
-	for sample_index in range(LIQUID_SURFACE_SAMPLES):
-		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
+	var surface_sample_count: int = _get_liquid_surface_sample_count(
+		radius_x,
+		radius_y
+	)
+	for sample_index in range(surface_sample_count):
+		var angle: float = TAU * float(sample_index) / float(surface_sample_count)
 		var normalized_x: float = cos(angle)
 		var wave: float = _get_liquid_surface_wave(normalized_x) * 0.20
 		surface_polygon.append(
@@ -2953,8 +2986,9 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 
 	var rear_edge := PackedVector2Array()
 	var front_edge := PackedVector2Array()
-	for sample_index in range(LIQUID_SURFACE_SAMPLES / 2 + 1):
-		var t: float = float(sample_index) / float(LIQUID_SURFACE_SAMPLES / 2)
+	var half_samples: int = floori(float(surface_sample_count) * 0.5)
+	for sample_index in range(half_samples + 1):
+		var t: float = float(sample_index) / float(half_samples)
 		var rear_angle: float = PI + PI * t
 		var front_angle: float = PI * t
 		rear_edge.append(
@@ -3873,8 +3907,12 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	# Build the undeformed ellipse once. The shader adds the same small wave
 	# displacement used by the original renderer after the clipping is complete.
 	var surface_polygon := PackedVector2Array()
-	for sample_index in range(LIQUID_SURFACE_SAMPLES):
-		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
+	var surface_sample_count: int = _get_liquid_surface_sample_count(
+		radius_x,
+		radius_y
+	)
+	for sample_index in range(surface_sample_count):
+		var angle: float = TAU * float(sample_index) / float(surface_sample_count)
 		surface_polygon.append(
 			centre
 			+ tangent * (cos(angle) * radius_x)
@@ -3922,7 +3960,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	# their polygons are built only when the cached liquid mesh changes.
 	var rear_edge := PackedVector2Array()
 	var front_edge := PackedVector2Array()
-	var half_samples: int = int(LIQUID_SURFACE_SAMPLES / 2)
+	var half_samples: int = floori(float(surface_sample_count) * 0.5)
 	for sample_index in range(half_samples + 1):
 		var t: float = float(sample_index) / float(half_samples)
 		var rear_angle: float = PI + PI * t
