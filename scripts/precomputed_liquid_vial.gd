@@ -161,9 +161,8 @@ const LIQUID_GRAVITY_SOLVE_STEPS := 12
 
 const LIQUID_TILT_CACHE_EPSILON := 0.004
 
-# Extend the pour outlet just beyond the foreground edge of the opening.
-# This local gravity-normal offset becomes a small screen-down clearance after the bottle pose is applied.
-const POUR_OUTLET_FRONT_CLEARANCE := 4.5
+# The outlet point stays inside the foreground half of the mouth aperture.
+# The stream is layered above the glass artwork and below the foreground lip.
 
 const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 
@@ -1654,15 +1653,10 @@ func _window_bounds_at(y_ratio: float) -> Vector2:
 
 
 func _get_pour_outlet_local(rect: Rect2) -> Vector2:
-	var mouth_bounds: Vector2 = _window_bounds_at(_mouth_y_ratio)
-	var mouth_half_width: float = (
-		rect.size.x * (mouth_bounds.y - mouth_bounds.x) * 0.5
-	)
-	# Gravity selects the lower lip of the tilted opening: right when tilted
-	# clockwise, left when tilted counter-clockwise.
-	var lower_side: float = 1.0 if sin(_tilt) >= 0.0 else -1.0
+	# Place the origin in the front half of the aperture, not at the gravity-low
+	# side edge of the mouth. The foreground lip overlays the stream as it exits.
 	return Vector2(
-		rect.get_center().x + lower_side * mouth_half_width * 0.78,
+		rect.get_center().x,
 		rect.position.y + rect.size.y * _mouth_y_ratio + 1.0
 	)
 
@@ -1670,11 +1664,8 @@ func _get_pour_outlet_local(rect: Rect2) -> Vector2:
 
 func get_pour_outlet_position_in_parent() -> Vector2:
 	var rect := _get_vessel_rect()
-	var frame: Dictionary = _get_liquid_gravity_frame(rect, _tilt)
-	var normal: Vector2 = frame["normal"]
-	var outlet_local: Vector2 = _get_pour_outlet_local(rect) + normal * POUR_OUTLET_FRONT_CLEARANCE
 	return position + get_point_local_for_pose(
-		outlet_local,
+		_get_pour_outlet_local(rect),
 		Vector2(_lift, _tilt),
 		_draw_scale
 	)
