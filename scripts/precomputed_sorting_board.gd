@@ -977,6 +977,9 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	)
 	_pour_source_mouth_anchor = source.position + settled_mouth_local
 
+	# Keep the foreground edge of the source opening in front of the stream.
+	# The raised source vial places this existing overlay above the board-level stream.
+	source.call("set_front_mouth_lip_active", true)
 	source.call("trigger_slosh", 0.24)
 	_set_status("Pouring %s essence..." % essence.capitalize())
 
@@ -1009,6 +1012,7 @@ func _perform_pour(source_index: int, target_index: int) -> void:
 	# Restore the optical reflection after the incoming stream has stopped.
 	target.call("set_pour_refraction_visible", true)
 	target.call("set_front_mouth_lip_active", false)
+	source.call("set_front_mouth_lip_active", false)
 	target.z_index = target_original_z
 	_stream_shape.visible = false
 	_stream_glint.visible = false
