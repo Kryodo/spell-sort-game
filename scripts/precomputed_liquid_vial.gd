@@ -134,13 +134,7 @@ const LIQUID_MIN_BAND_HEIGHT := 0.05
 
 const LIQUID_BAND_FADE_HEIGHT := 1.5
 
-const LIQUID_BOUNDARY_MIN_SAMPLES := 96
-
-const LIQUID_BOUNDARY_MAX_SAMPLES := 512
-
-const LIQUID_BOUNDARY_TARGET_STEP_PIXELS := 1.0
-
-const LIQUID_BOUNDARY_EXTENSION_PIXELS := 4.0
+const LIQUID_BOUNDARY_SAMPLES := 96
 
 const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 
@@ -1965,42 +1959,18 @@ func _build_liquid_chamber_polygon(
 
 
 
-func _get_liquid_boundary_sample_count(frame: Dictionary) -> int:
-	var boundary_tangent_range: Vector2 = frame["boundary_tangent_range"]
-	var projected_width: float = maxf(
-		1.0,
-		boundary_tangent_range.y - boundary_tangent_range.x
-	)
-	var required_samples: int = ceili(
-		(
-			projected_width
-			+ LIQUID_BOUNDARY_EXTENSION_PIXELS * 2.0
-		) / LIQUID_BOUNDARY_TARGET_STEP_PIXELS
-	)
-	return clampi(
-		required_samples,
-		LIQUID_BOUNDARY_MIN_SAMPLES,
-		LIQUID_BOUNDARY_MAX_SAMPLES
-	)
-
-
-
 func _get_pour_boundary_sample_distance(
+	rect: Rect2,
 	frame: Dictionary,
-	sample_index: int,
-	sample_count: int
+	sample_index: int
 ) -> float:
-	var boundary_tangent_range: Vector2 = frame["boundary_tangent_range"]
-	var sample_min: float = (
-		boundary_tangent_range.x - LIQUID_BOUNDARY_EXTENSION_PIXELS
-	)
-	var sample_max: float = (
-		boundary_tangent_range.y + LIQUID_BOUNDARY_EXTENSION_PIXELS
-	)
+	var tangent_span: float = float(frame["tangent_span"])
+	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
+	var extended_span: float = tangent_span + margin
 	return lerpf(
-		sample_min,
-		sample_max,
-		float(sample_index) / float(maxi(1, sample_count))
+		-extended_span,
+		extended_span,
+		float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
 	)
 
 
@@ -2010,12 +1980,11 @@ func _build_pour_wall_profile(
 	frame: Dictionary
 ) -> PackedVector2Array:
 	var profile := PackedVector2Array()
-	var sample_count: int = _get_liquid_boundary_sample_count(frame)
-	for sample_index in range(sample_count + 1):
+	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
 		var tangent_distance: float = _get_pour_boundary_sample_distance(
+			rect,
 			frame,
-			sample_index,
-			sample_count
+			sample_index
 		)
 		var wall_offset: float = _get_lower_inner_wall_normal_offset(
 			frame,
@@ -2108,29 +2077,16 @@ func _get_pouring_taper_progress(
 func _get_liquid_gravity_frame(rect: Rect2, angle: float) -> Dictionary:
 	var tangent := Vector2(cos(angle), -sin(angle))
 	var normal := Vector2(sin(angle), cos(angle))
-	var centre: Vector2 = rect.get_center()
 	var tangent_span: float = (
 		absf(tangent.x) * rect.size.x * 0.5
 		+ absf(tangent.y) * rect.size.y * 0.5
 		+ 8.0
 	)
-	var boundary_min: float = INF
-	var boundary_max: float = -INF
-	for point in _cached_chamber_polygon:
-		var projected_distance: float = (point - centre).dot(tangent)
-		boundary_min = minf(boundary_min, projected_distance)
-		boundary_max = maxf(boundary_max, projected_distance)
-
-	if boundary_min == INF or boundary_max <= boundary_min:
-		boundary_min = -tangent_span
-		boundary_max = tangent_span
-
 	return {
-		"centre": centre,
+		"centre": rect.get_center(),
 		"tangent": tangent,
 		"normal": normal,
-		"tangent_span": tangent_span,
-		"boundary_tangent_range": Vector2(boundary_min, boundary_max)
+		"tangent_span": tangent_span
 	}
 
 
@@ -2148,15 +2104,14 @@ func _build_gravity_half_plane(
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var tangent_span: float = float(frame["tangent_span"])
-	var sample_count: int = _get_liquid_boundary_sample_count(frame)
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
 
-	for sample_index in range(sample_count + 1):
+	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
 		var tangent_distance: float = _get_pour_boundary_sample_distance(
+			rect,
 			frame,
-			sample_index,
-			sample_count
+			sample_index
 		)
 		var u: float = tangent_distance / tangent_span
 		var curve: float = _get_liquid_boundary_curve_offset(u, curve_depth)
@@ -2165,7 +2120,7 @@ func _build_gravity_half_plane(
 		if (
 			pour_channel_weight > 0.001
 			and pour_wall_clearance > 0.0
-			and _cached_pour_wall_profile.size() == sample_count + 1
+			and _cached_pour_wall_profile.size() == LIQUID_BOUNDARY_SAMPLES + 1
 		):
 			var wall_offset: float = _cached_pour_wall_profile[sample_index].y
 			if wall_offset > -1.0e19:
