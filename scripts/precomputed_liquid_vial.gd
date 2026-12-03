@@ -2390,6 +2390,67 @@ func _draw_triangulated_solid_liquid_polygon(
 
 
 
+func _get_polygon_line_tangent_range(
+	polygon: PackedVector2Array,
+	centre: Vector2,
+	tangent: Vector2,
+	normal: Vector2,
+	normal_offset: float
+) -> Vector2:
+	if polygon.size() < 3:
+		return Vector2.ZERO
+
+	const LINE_DISTANCE_EPSILON := 0.01
+	var minimum_tangent: float = INF
+	var maximum_tangent: float = -INF
+
+	# Intersect the actual polygon contour with the gravity-aligned surface
+	# line. This also handles a crossing edge whose intersection is not already
+	# present as a polygon vertex after clipping.
+	for edge_index in range(polygon.size()):
+		var first_point: Vector2 = polygon[edge_index]
+		var second_point: Vector2 = polygon[(edge_index + 1) % polygon.size()]
+		var first_distance: float = (
+			(first_point - centre).dot(normal) - normal_offset
+		)
+		var second_distance: float = (
+			(second_point - centre).dot(normal) - normal_offset
+		)
+
+		if absf(first_distance) <= LINE_DISTANCE_EPSILON:
+			var first_tangent: float = (first_point - centre).dot(tangent)
+			minimum_tangent = minf(minimum_tangent, first_tangent)
+			maximum_tangent = maxf(maximum_tangent, first_tangent)
+
+		if absf(second_distance) <= LINE_DISTANCE_EPSILON:
+			var second_tangent: float = (second_point - centre).dot(tangent)
+			minimum_tangent = minf(minimum_tangent, second_tangent)
+			maximum_tangent = maxf(maximum_tangent, second_tangent)
+
+		var crosses_line: bool = (
+			(first_distance < -LINE_DISTANCE_EPSILON
+				and second_distance > LINE_DISTANCE_EPSILON)
+			or (first_distance > LINE_DISTANCE_EPSILON
+				and second_distance < -LINE_DISTANCE_EPSILON)
+		)
+		if crosses_line:
+			var edge_t: float = clampf(
+				first_distance / (first_distance - second_distance),
+				0.0,
+				1.0
+			)
+			var intersection: Vector2 = first_point.lerp(second_point, edge_t)
+			var intersection_tangent: float = (
+				(intersection - centre).dot(tangent)
+			)
+			minimum_tangent = minf(minimum_tangent, intersection_tangent)
+			maximum_tangent = maxf(maximum_tangent, intersection_tangent)
+
+	if minimum_tangent == INF or maximum_tangent - minimum_tangent < 2.0:
+		return Vector2.ZERO
+	return Vector2(minimum_tangent, maximum_tangent)
+
+
 func _valid_liquid_polygons(polygons: Array) -> Array[PackedVector2Array]:
 	# Keep clipping/sanitation here, but defer triangulation until the final
 	# mesh append. The mesh builder already rejects empty or invalid triangles,
@@ -4455,28 +4516,20 @@ func _build_cached_liquid_band_base(
 	var tangent_range: Vector2 = top_boundary_geometry["range"]
 	var surface_boundary: PackedVector2Array = top_boundary_geometry["interface_points"]
 
-	# For the exposed surface, derive the cap span from the final clipped body
-	# polygon rather than from the theoretical chamber-line intersection. The
-	# body may have gone through an additional lower-band clip, so this is the
-	# authoritative left/right extent that the visible liquid actually owns.
-	if is_surface and top_curve_depth <= 0.0001:
-		var clipped_boundary_min: float = INF
-		var clipped_boundary_max: float = -INF
-		const EXPOSED_BOUNDARY_TOLERANCE := 0.25
-		for polygon in render_pieces:
-			for point in polygon:
-				var point_normal_offset: float = (point - centre).dot(normal)
-				if absf(point_normal_offset - top_offset) > EXPOSED_BOUNDARY_TOLERANCE:
-					continue
-				var point_tangent_offset: float = (point - centre).dot(tangent)
-				clipped_boundary_min = minf(clipped_boundary_min, point_tangent_offset)
-				clipped_boundary_max = maxf(clipped_boundary_max, point_tangent_offset)
-
-		if (
-			clipped_boundary_min != INF
-			and clipped_boundary_max - clipped_boundary_min > 2.0
-		):
-			tangent_range = Vector2(clipped_boundary_min, clipped_boundary_max)
+	# The meniscus is attached to the first emitted body fragment below.
+	# Resolve its chord from that same polygon's exact line intersections.
+	# Combining nearby vertices from every fragment can widen or narrow the
+	# cap differently when a fill produces additional clipped pieces.
+	if is_surface and top_curve_depth <= 0.0001 and not render_pieces.is_empty():
+		var clipped_boundary_range: Vector2 = _get_polygon_line_tangent_range(
+			render_pieces[0],
+			centre,
+			tangent,
+			normal,
+			top_offset
+		)
+		if clipped_boundary_range.y - clipped_boundary_range.x > 2.0:
+			tangent_range = clipped_boundary_range
 			surface_boundary.clear()
 			for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
 				var sample_t: float = (
@@ -4492,6 +4545,7 @@ func _build_cached_liquid_band_base(
 					+ tangent * sample_tangent_offset
 					+ normal * top_offset
 				)
+
 
 	var surface_radius_x: float = maxf(
 		0.0,
