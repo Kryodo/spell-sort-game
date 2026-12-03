@@ -310,6 +310,10 @@ func _ready() -> void:
 
 
 	_build_inner_window_profile()
+	var initial_vessel_rect: Rect2 = _get_vessel_rect()
+	if initial_vessel_rect.size.x > 1.0 and initial_vessel_rect.size.y > 1.0:
+		_cached_chamber_polygon = _build_liquid_chamber_polygon(initial_vessel_rect)
+		_cached_liquid_rect = initial_vessel_rect
 	_front_mouth_lip_overlay = FrontMouthLipOverlayScript.new() as Control
 	_front_mouth_lip_overlay.name = "FrontMouthLipOverlay"
 	add_child(_front_mouth_lip_overlay)
@@ -1354,6 +1358,10 @@ func set_vial_art(texture: Texture2D) -> void:
 		_front_mouth_lip_overlay.call("set_art", texture)
 	if is_node_ready():
 		_build_inner_window_profile()
+		var vessel_rect: Rect2 = _get_vessel_rect()
+		if vessel_rect.size.x > 1.0 and vessel_rect.size.y > 1.0:
+			_cached_chamber_polygon = _build_liquid_chamber_polygon(vessel_rect)
+			_cached_liquid_rect = vessel_rect
 		_liquid_geometry_dirty = true
 		if is_instance_valid(_artwork_layer):
 			_artwork_layer.queue_redraw()
@@ -2597,7 +2605,8 @@ func _get_reference_liquid_area(
 			))
 
 	var boundary := PackedVector2Array()
-	for tangent_distance in sample_distances:
+	for sample_index in range(sample_distances.size()):
+		var tangent_distance: float = sample_distances[sample_index]
 		var normalized_distance: float = (
 			_get_liquid_boundary_normalized_distance(normalization_range, tangent_distance)
 			if use_exact_endpoints
