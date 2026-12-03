@@ -2037,6 +2037,8 @@ func _get_cached_chamber_horizontal_bounds(y: float) -> Vector2:
 	var last: Vector3 = _cached_chamber_scanline_profile[
 		_cached_chamber_scanline_profile.size() - 1
 	]
+	if y < first.x - 0.5 or y > last.x + 0.5:
+		return Vector2.ZERO
 	if y <= first.x:
 		return Vector2(first.y, first.z)
 	if y >= last.x:
@@ -2284,9 +2286,12 @@ func _build_gravity_half_plane(
 		if use_exact_endpoints
 		else frame["boundary_tangent_range"]
 	)
-	var sample_distances := PackedFloat32Array()
+	if boundary_tangent_range.y <= boundary_tangent_range.x + 1.0:
+		use_exact_endpoints = false
+		boundary_tangent_range = frame["boundary_tangent_range"]
 
-	if use_exact_endpoints and boundary_tangent_range.y > boundary_tangent_range.x + 1.0:
+	var sample_distances := PackedFloat32Array()
+	if use_exact_endpoints:
 		sample_distances = _get_liquid_boundary_sample_distances(
 			boundary_tangent_range,
 			LIQUID_BOUNDARY_SAMPLES,
@@ -2566,6 +2571,9 @@ func _get_reference_liquid_area(
 		if use_exact_endpoints
 		else frame["boundary_tangent_range"]
 	)
+	if boundary_tangent_range.y <= boundary_tangent_range.x + 1.0:
+		use_exact_endpoints = false
+		boundary_tangent_range = frame["boundary_tangent_range"]
 	var normalization_range: Vector2 = (
 		boundary_tangent_range
 		if use_exact_endpoints
@@ -2574,7 +2582,7 @@ func _get_reference_liquid_area(
 
 	const HORIZONTAL_MARGIN := 8.0
 	var sample_distances := PackedFloat32Array()
-	if use_exact_endpoints and boundary_tangent_range.y > boundary_tangent_range.x + 1.0:
+	if use_exact_endpoints:
 		sample_distances = _get_liquid_boundary_sample_distances(
 			boundary_tangent_range,
 			REFERENCE_AREA_CURVE_SAMPLES,
@@ -2901,6 +2909,9 @@ func _get_surface_tangent_range(
 		if use_exact_endpoints
 		else frame["boundary_tangent_range"]
 	)
+	if boundary_tangent_range.y <= boundary_tangent_range.x + 1.0:
+		use_exact_endpoints = false
+		boundary_tangent_range = frame["boundary_tangent_range"]
 	var first_inside: float = INF
 	var last_inside: float = -INF
 
@@ -2909,7 +2920,7 @@ func _get_surface_tangent_range(
 	# span so the live pour path remains unchanged.
 	var sample_min: float = -tangent_span
 	var sample_max: float = tangent_span
-	if use_exact_endpoints and boundary_tangent_range.y > boundary_tangent_range.x + 1.0:
+	if use_exact_endpoints:
 		sample_min = boundary_tangent_range.x - LIQUID_BOUNDARY_ENDPOINT_EXTENSION_PIXELS
 		sample_max = boundary_tangent_range.y + LIQUID_BOUNDARY_ENDPOINT_EXTENSION_PIXELS
 
@@ -4591,14 +4602,17 @@ func _build_cached_liquid_band_base(
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
 	var tangent: Vector2 = frame["tangent"]
+	var use_exact_endpoints: bool = _uses_exact_upright_boundary(frame, top_curve_depth)
 	var boundary_tangent_range: Vector2 = (
 		_get_liquid_boundary_tangent_range(frame, top_offset)
-		if _uses_exact_upright_boundary(frame, top_curve_depth)
-		else Vector2(
+		if use_exact_endpoints
+		else Vector2(-float(frame["tangent_span"]), float(frame["tangent_span"]))
+	)
+	if boundary_tangent_range.y <= boundary_tangent_range.x + 1.0:
+		boundary_tangent_range = Vector2(
 			-float(frame["tangent_span"]),
 			float(frame["tangent_span"])
 		)
-	)
 	var tangent_range: Vector2 = _get_surface_tangent_range(
 		chamber_polygon,
 		frame,
