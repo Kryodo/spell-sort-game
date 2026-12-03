@@ -3690,11 +3690,13 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
 	var surface_animation_marker: float = 1.0 if pour_effect_enabled else 0.6
 	var vertex_offset: int = _mesh_vertices.size()
+	var rear_edge := PackedVector2Array()
+	var front_edge := PackedVector2Array()
 
-	# The body and meniscus are separate meshes, but their shared edge is
-	# literally the same point array. Only the lower side of this shallow cap
-	# is generated independently; no ellipse clipping or polygon triangulation
-	# is involved.
+	# The body interface is the centre row of a complete oval. The two
+	# rounded contours are built on opposite sides of that exact shared row.
+	# This keeps the meniscus and body in separate meshes without reverting
+	# to independently clipped ellipse polygons.
 	for point_index in range(boundary.size()):
 		var t: float = float(point_index) / float(boundary.size() - 1)
 		var normalized_x: float = lerpf(-1.0, 1.0, t)
@@ -3703,12 +3705,31 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 			1.0 - normalized_x * normalized_x
 		))
 		var boundary_point: Vector2 = boundary[point_index]
-		var requested_depth: float = 2.0 * radius_y * edge_depth
-		var safe_depth: float = requested_depth
-		var inner_point: Vector2 = boundary_point + normal * safe_depth
+		var requested_depth: float = radius_y * edge_depth
+
+		var safe_rear_depth: float = requested_depth
+		var rear_point: Vector2 = boundary_point - normal * safe_rear_depth
 		if (
 			requested_depth > 0.05
-			and not Geometry2D.is_point_in_polygon(inner_point, _cached_chamber_polygon)
+			and not Geometry2D.is_point_in_polygon(rear_point, _cached_chamber_polygon)
+		):
+			var low_depth: float = 0.0
+			var high_depth: float = requested_depth
+			for _iteration in range(6):
+				var middle_depth: float = (low_depth + high_depth) * 0.5
+				var candidate_point: Vector2 = boundary_point - normal * middle_depth
+				if Geometry2D.is_point_in_polygon(candidate_point, _cached_chamber_polygon):
+					low_depth = middle_depth
+				else:
+					high_depth = middle_depth
+			safe_rear_depth = maxf(0.0, low_depth - 0.05)
+			rear_point = boundary_point - normal * safe_rear_depth
+
+		var safe_front_depth: float = requested_depth
+		var front_point: Vector2 = boundary_point + normal * safe_front_depth
+		if (
+			requested_depth > 0.05
+			and not Geometry2D.is_point_in_polygon(front_point, _cached_chamber_polygon)
 		):
 			var low_depth: float = 0.0
 			var high_depth: float = requested_depth
@@ -3719,62 +3740,72 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 					low_depth = middle_depth
 				else:
 					high_depth = middle_depth
-			safe_depth = maxf(0.0, low_depth - 0.05)
-			inner_point = boundary_point + normal * safe_depth
+			safe_front_depth = maxf(0.0, low_depth - 0.05)
+			front_point = boundary_point + normal * safe_front_depth
 
 		var front_weight: float = 0.5 + 0.5 * edge_depth
-		var edge_color: Color = surface_color.darkened(0.07).lerp(
+		var rear_color: Color = surface_color.darkened(0.10).lerp(
+			surface_color,
+			front_weight * 0.35
+		)
+		var interface_color: Color = surface_color.darkened(0.07).lerp(
 			_liquid_color_with_value_offset(surface_color, 0.08),
 			front_weight
 		)
-		var inner_color: Color = surface_color.lerp(
+		var front_color: Color = surface_color.lerp(
 			_liquid_color_with_value_offset(surface_color, 0.12),
 			front_weight
 		)
 
-		_mesh_vertices.append(boundary_point)
-		_mesh_colors.append(edge_color)
+		rear_edge.append(rear_point)
+		front_edge.append(front_point)
+
+		_mesh_vertices.append(rear_point)
+		_mesh_colors.append(rear_color)
 		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
 
-		_mesh_vertices.append(inner_point)
-		_mesh_colors.append(inner_color)
-		_mesh_uvs.append(Vector2(normalized_x, 0.0))
+		# This row uses the exact interface positions used by the active body.
+		_mesh_vertices.append(boundary_point)
+		_mesh_colors.append(interface_color)
+		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
 
-	# Explicit quads keep the cap topology stable and avoid a second concave
-	# polygon triangulation. Its upper vertices animate in lockstep with the
-	# active liquid body's corresponding boundary vertices.
+		_mesh_vertices.append(front_point)
+		_mesh_colors.append(front_color)
+		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
+
+	# Explicit quads form both halves of the oval. No concave triangulation or
+	# Geometry2D polygon intersection is used for the surface fill itself.
 	for segment_index in range(boundary.size() - 1):
-		var first_top: int = vertex_offset + segment_index * 2
-		var first_inner: int = first_top + 1
-		var second_top: int = first_top + 2
-		var second_inner: int = first_top + 3
-		_mesh_indices.append(first_top)
-		_mesh_indices.append(second_top)
-		_mesh_indices.append(second_inner)
-		_mesh_indices.append(first_top)
-		_mesh_indices.append(second_inner)
-		_mesh_indices.append(first_inner)
+		var first_rear: int = vertex_offset + segment_index * 3
+		var first_interface: int = first_rear + 1
+		var first_front: int = first_rear + 2
+		var second_rear: int = first_rear + 3
+		var second_interface: int = first_rear + 4
+		var second_front: int = first_rear + 5
 
-	var rear_edge := boundary.duplicate()
-	var front_edge := PackedVector2Array()
-	for point_index in range(boundary.size()):
-		var t: float = float(point_index) / float(boundary.size() - 1)
-		var normalized_x: float = lerpf(-1.0, 1.0, t)
-		var edge_depth: float = sqrt(maxf(
-			0.0,
-			1.0 - normalized_x * normalized_x
-		))
-		front_edge.append(
-			boundary[point_index] + normal * (2.0 * radius_y * edge_depth)
-		)
+		# Rear half: rear contour to the shared interface row.
+		_mesh_indices.append(first_rear)
+		_mesh_indices.append(second_rear)
+		_mesh_indices.append(second_interface)
+		_mesh_indices.append(first_rear)
+		_mesh_indices.append(second_interface)
+		_mesh_indices.append(first_interface)
+
+		# Front half: shared interface row to the front contour.
+		_mesh_indices.append(first_interface)
+		_mesh_indices.append(second_interface)
+		_mesh_indices.append(second_front)
+		_mesh_indices.append(first_interface)
+		_mesh_indices.append(second_front)
+		_mesh_indices.append(first_front)
 
 	var liquid_alpha: float = float(band["liquid_alpha"])
-	var rear_color: Color = liquid_color.darkened(0.30)
-	rear_color.a = 0.42 * liquid_alpha
+	var rear_ribbon_color: Color = liquid_color.darkened(0.30)
+	rear_ribbon_color.a = 0.42 * liquid_alpha
 	_append_precomputed_surface_ribbon(
 		rear_edge,
 		1.1,
-		rear_color,
+		rear_ribbon_color,
 		centre,
 		tangent,
 		radius_x,
