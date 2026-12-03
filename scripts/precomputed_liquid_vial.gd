@@ -932,9 +932,15 @@ func _draw_liquid(_rect: Rect2) -> void:
 		if is_instance_valid(_active_liquid_mesh_layer):
 			_active_liquid_mesh_layer.mesh = null
 			_active_liquid_mesh_layer.visible = false
+		if is_instance_valid(_active_surface_mesh_layer):
+			_active_surface_mesh_layer.mesh = null
+			_active_surface_mesh_layer.visible = false
 		_active_mesh_cached_colors.clear()
 		_active_mesh_cached_uvs.clear()
 		_active_mesh_cached_indices.clear()
+		_active_surface_mesh_cached_colors.clear()
+		_active_surface_mesh_cached_uvs.clear()
+		_active_surface_mesh_cached_indices.clear()
 		_precomputed_mesh_dirty = true
 		return
 
@@ -2791,130 +2797,7 @@ func _get_liquid_surface_wave(normalized_x: float) -> float:
 
 
 
-func _draw_cached_liquid_surface(band: Dictionary) -> void:
-	var centre: Vector2 = band["surface_center"]
-	var tangent: Vector2 = band["surface_tangent"]
-	var normal: Vector2 = band["surface_normal"]
-	var radius_x: float = float(band["surface_radius_x"])
-	var radius_y: float = float(band["surface_depth"])
-	if radius_x <= 4.0 or _cached_chamber_polygon.size() < 8:
-		return
 
-	var surface_polygon := PackedVector2Array()
-	var liquid_color: Color = band["fill_color"]
-	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
-	for sample_index in range(LIQUID_SURFACE_SAMPLES):
-		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
-		var normalized_x: float = cos(angle)
-		var wave: float = _get_liquid_surface_wave(normalized_x) * 0.20
-		surface_polygon.append(
-			centre
-			+ tangent * (normalized_x * radius_x)
-			+ normal * (sin(angle) * radius_y + wave)
-		)
-
-	# The surface ellipse is clipped independently from its body. The body's
-	# polygon was already chamber-clipped, but the old full ellipse could escape
-	# through the shoulder or mouth when the bottle was tilted.
-	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
-		surface_polygon,
-		_cached_chamber_polygon
-	)
-	for clipped_value in clipped_surfaces:
-		var clipped_surface: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
-		if clipped_surface.size() < 3:
-			continue
-		var surface_colours := PackedColorArray()
-		for point in clipped_surface:
-			var normalized_height: float = clampf(
-				(point - centre).dot(normal) / maxf(1.0, radius_y),
-				-1.0,
-				1.0
-			)
-			var front_weight: float = 0.5 + 0.5 * normalized_height
-			surface_colours.append(
-				surface_color.darkened(0.07).lerp(
-					_liquid_color_with_value_offset(surface_color, 0.08),
-					front_weight
-				)
-			)
-		_draw_triangulated_liquid_polygon(clipped_surface, surface_colours)
-
-	var rear_edge := PackedVector2Array()
-	var front_edge := PackedVector2Array()
-	for sample_index in range(LIQUID_SURFACE_SAMPLES / 2 + 1):
-		var t: float = float(sample_index) / float(LIQUID_SURFACE_SAMPLES / 2)
-		var rear_angle: float = PI + PI * t
-		var front_angle: float = PI * t
-		rear_edge.append(
-			centre
-			+ tangent * (cos(rear_angle) * radius_x)
-			+ normal * (
-				sin(rear_angle) * radius_y
-				+ _get_liquid_surface_wave(cos(rear_angle)) * 0.20
-			)
-		)
-		front_edge.append(
-			centre
-			+ tangent * (cos(front_angle) * radius_x)
-			+ normal * (
-				sin(front_angle) * radius_y
-				+ _get_liquid_surface_wave(cos(front_angle)) * 0.20
-			)
-		)
-
-	var liquid_alpha: float = float(band["liquid_alpha"])
-	var rear_color: Color = liquid_color.darkened(0.30)
-	rear_color.a = 0.42 * liquid_alpha
-	_draw_clipped_surface_ribbon(rear_edge, 1.1, rear_color)
-	_draw_clipped_surface_ribbon(
-		front_edge,
-		1.2,
-		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha)
-	)
-
-
-
-func _draw_clipped_surface_ribbon(
-	edge_points: PackedVector2Array,
-	width: float,
-	color: Color
-) -> void:
-	if edge_points.size() < 2:
-		return
-	var outer_edge := PackedVector2Array()
-	var inner_edge := PackedVector2Array()
-	for point_index in range(edge_points.size()):
-		var previous_point: Vector2 = edge_points[maxi(0, point_index - 1)]
-		var next_point: Vector2 = edge_points[mini(edge_points.size() - 1, point_index + 1)]
-		var direction: Vector2 = (next_point - previous_point).normalized()
-		if direction.length_squared() <= 0.0001:
-			continue
-		var perpendicular := Vector2(-direction.y, direction.x) * (width * 0.5)
-		outer_edge.append(edge_points[point_index] + perpendicular)
-		inner_edge.append(edge_points[point_index] - perpendicular)
-	if outer_edge.size() < 2 or inner_edge.size() != outer_edge.size():
-		return
-
-	var ribbon_polygon := PackedVector2Array()
-	for point in outer_edge:
-		ribbon_polygon.append(point)
-	for point_index in range(inner_edge.size() - 1, -1, -1):
-		ribbon_polygon.append(inner_edge[point_index])
-	ribbon_polygon = _sanitize_liquid_polygon(ribbon_polygon)
-	if ribbon_polygon.size() < 3:
-		return
-
-	# Clip the actual highlight strip, not just its centre line, so its full
-	# thickness remains inside the clear-glass margin.
-	var clipped_ribbons: Array = Geometry2D.intersect_polygons(
-		ribbon_polygon,
-		_cached_chamber_polygon
-	)
-	for ribbon_value in clipped_ribbons:
-		var clipped_ribbon: PackedVector2Array = _sanitize_liquid_polygon(ribbon_value)
-		if clipped_ribbon.size() >= 3:
-			_draw_triangulated_solid_liquid_polygon(clipped_ribbon, color)
 
 
 
