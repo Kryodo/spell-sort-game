@@ -3613,82 +3613,95 @@ func _append_precomputed_surface_body_boundary_strip(
 		"surface_boundary",
 		PackedVector2Array()
 	)
+	var radius_x: float = float(band["surface_radius_x"])
 	if (
 		boundary.size() < 3
-		or float(band["surface_radius_x"]) <= 4.0
+		or radius_x <= 4.0
 		or float(band["surface_depth"]) <= 0.0
+		or _cached_chamber_polygon.size() < 3
 	):
 		return
 
+	var centre: Vector2 = band["surface_center"]
+	var tangent: Vector2 = band["surface_tangent"]
 	var normal: Vector2 = band["surface_normal"]
+	var surface_animation_marker: float = 1.0 if pour_effect_enabled else 0.6
 	var fill_color: Color = band["fill_color"]
 	var edge_color: Color = fill_color.darkened(0.10)
 	var bottom_color: Color = fill_color.darkened(0.045)
 	var center_color: Color = _liquid_color_with_value_offset(fill_color, 0.10)
-	var surface_animation_marker: float = 1.0 if pour_effect_enabled else 0.6
 	const BODY_EDGE_STRIP_DEPTH := 3.0
 
-	var polygon: PackedVector2Array = band["polygon"]
+	# Build a single narrow strip from the shared interface inward, then clip
+	# that strip to the same chamber polygon as the body and ellipse.
+	var strip_polygon := PackedVector2Array()
+	for point in boundary:
+		strip_polygon.append(point)
+	for reverse_index in range(boundary.size() - 1, -1, -1):
+		strip_polygon.append(
+			boundary[reverse_index] + normal * BODY_EDGE_STRIP_DEPTH
+		)
+
+	var clipped_strips: Array = Geometry2D.intersect_polygons(
+		strip_polygon,
+		_cached_chamber_polygon
+	)
+	var polygon_source: PackedVector2Array = band["polygon"]
 	var min_y: float = INF
 	var max_y: float = -INF
-	for point in polygon:
+	for point in polygon_source:
 		min_y = minf(min_y, point.y)
 		max_y = maxf(max_y, point.y)
 
-	var vertex_offset: int = _mesh_vertices.size()
-	for point_index in range(boundary.size()):
-		var sample_t: float = (
-			float(point_index) / float(boundary.size() - 1)
-		)
-		var normalized_x: float = lerpf(-1.0, 1.0, sample_t)
-		var boundary_point: Vector2 = boundary[point_index]
-		var inner_point: Vector2 = boundary_point + normal * BODY_EDGE_STRIP_DEPTH
+	for clipped_value in clipped_strips:
+		var polygon: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
+		if polygon.size() < 3:
+			continue
+		var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(polygon)
+		if triangle_indices.is_empty() or triangle_indices.size() % 3 != 0:
+			continue
 
-		# Match the active body's existing horizontal and vertical colour ramp.
-		var horizontal_distance: float = absf(
-			boundary_point.x - rect.get_center().x
-		)
-		var horizontal_weight: float = 1.0 - clampf(
-			horizontal_distance / maxf(1.0, rect.size.x * 0.5),
-			0.0,
-			1.0
-		)
-		var center_weight: float = pow(horizontal_weight, 0.85) * 0.42
-		var vertical_weight: float = clampf(
-			(boundary_point.y - min_y) / maxf(1.0, max_y - min_y),
-			0.0,
-			1.0
-		)
-		var boundary_color: Color = edge_color.lerp(center_color, center_weight)
-		boundary_color = boundary_color.lerp(
-			bottom_color,
-			vertical_weight * 0.08
-		)
+		var vertex_offset: int = _mesh_vertices.size()
+		for point in polygon:
+			var normalized_x: float = clampf(
+				(point - centre).dot(tangent) / maxf(1.0, radius_x),
+				-1.0,
+				1.0
+			)
+			var horizontal_distance: float = absf(
+				point.x - rect.get_center().x
+			)
+			var horizontal_weight: float = 1.0 - clampf(
+				horizontal_distance / maxf(1.0, rect.size.x * 0.5),
+				0.0,
+				1.0
+			)
+			var center_weight: float = pow(horizontal_weight, 0.85) * 0.42
+			var vertical_weight: float = clampf(
+				(point.y - min_y) / maxf(1.0, max_y - min_y),
+				0.0,
+				1.0
+			)
+			var boundary_color: Color = edge_color.lerp(center_color, center_weight)
+			boundary_color = boundary_color.lerp(
+				bottom_color,
+				vertical_weight * 0.08
+			)
 
-		# This top row is sampled at the exact same 97 positions and with the
-		# same shader displacement as the meniscus interface row.
-		_mesh_vertices.append(boundary_point)
-		_mesh_colors.append(boundary_color)
-		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
+			var inward_depth: float = clampf(
+				(point - centre).dot(normal) / BODY_EDGE_STRIP_DEPTH,
+				0.0,
+				1.0
+			)
+			_mesh_vertices.append(point)
+			_mesh_colors.append(boundary_color)
+			_mesh_uvs.append(Vector2(
+				normalized_x,
+				surface_animation_marker * (1.0 - inward_depth)
+			))
 
-		# A short static return row keeps the moving edge attached to the solid
-		# liquid underneath it, without animating the body's simplified polygon.
-		_mesh_vertices.append(inner_point)
-		_mesh_colors.append(boundary_color)
-		_mesh_uvs.append(Vector2(normalized_x, 0.0))
-
-	for segment_index in range(boundary.size() - 1):
-		var first_top: int = vertex_offset + segment_index * 2
-		var first_inner: int = first_top + 1
-		var second_top: int = first_top + 2
-		var second_inner: int = first_top + 3
-
-		_mesh_indices.append(first_top)
-		_mesh_indices.append(second_top)
-		_mesh_indices.append(second_inner)
-		_mesh_indices.append(first_top)
-		_mesh_indices.append(second_inner)
-		_mesh_indices.append(first_inner)
+		for index_value in triangle_indices:
+			_mesh_indices.append(vertex_offset + int(index_value))
 
 
 func _append_precomputed_polygon(
