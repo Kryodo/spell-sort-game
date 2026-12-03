@@ -3613,7 +3613,11 @@ func _append_precomputed_surface_body_boundary_strip(
 		"surface_boundary",
 		PackedVector2Array()
 	)
-	if boundary.size() < 3:
+	if (
+		boundary.size() < 3
+		or float(band["surface_radius_x"]) <= 4.0
+		or float(band["surface_depth"]) <= 0.0
+	):
 		return
 
 	var normal: Vector2 = band["surface_normal"]
