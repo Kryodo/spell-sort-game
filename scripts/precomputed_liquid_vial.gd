@@ -3616,9 +3616,7 @@ func _append_precomputed_surface_body_boundary_strip(
 	if boundary.size() < 3:
 		return
 
-	var tangent: Vector2 = band["surface_tangent"]
 	var normal: Vector2 = band["surface_normal"]
-	var radius_x: float = maxf(1.0, float(band["surface_radius_x"]))
 	var fill_color: Color = band["fill_color"]
 	var edge_color: Color = fill_color.darkened(0.10)
 	var bottom_color: Color = fill_color.darkened(0.045)
