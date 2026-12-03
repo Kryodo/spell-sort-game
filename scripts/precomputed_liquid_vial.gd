@@ -4448,6 +4448,46 @@ func _build_cached_liquid_band_base(
 	var normal: Vector2 = frame["normal"]
 	var tangent: Vector2 = frame["tangent"]
 	var tangent_range: Vector2 = top_boundary_geometry["range"]
+	var surface_boundary: PackedVector2Array = top_boundary_geometry["interface_points"]
+
+	# For the exposed surface, derive the cap span from the final clipped body
+	# polygon rather than from the theoretical chamber-line intersection. The
+	# body may have gone through an additional lower-band clip, so this is the
+	# authoritative left/right extent that the visible liquid actually owns.
+	if is_surface and top_curve_depth <= 0.0001:
+		var clipped_boundary_min: float = INF
+		var clipped_boundary_max: float = -INF
+		const EXPOSED_BOUNDARY_TOLERANCE := 0.25
+		for polygon in render_pieces:
+			for point in polygon:
+				var point_normal_offset: float = (point - centre).dot(normal)
+				if absf(point_normal_offset - top_offset) > EXPOSED_BOUNDARY_TOLERANCE:
+					continue
+				var point_tangent_offset: float = (point - centre).dot(tangent)
+				clipped_boundary_min = minf(clipped_boundary_min, point_tangent_offset)
+				clipped_boundary_max = maxf(clipped_boundary_max, point_tangent_offset)
+
+		if (
+			clipped_boundary_min != INF
+			and clipped_boundary_max - clipped_boundary_min > 2.0
+		):
+			tangent_range = Vector2(clipped_boundary_min, clipped_boundary_max)
+			surface_boundary.clear()
+			for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
+				var sample_t: float = (
+					float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
+				)
+				var sample_tangent_offset: float = lerpf(
+					tangent_range.x,
+					tangent_range.y,
+					sample_t
+				)
+				surface_boundary.append(
+					centre
+					+ tangent * sample_tangent_offset
+					+ normal * top_offset
+				)
+
 	var surface_radius_x: float = maxf(
 		0.0,
 		(tangent_range.y - tangent_range.x) * 0.5
@@ -4492,7 +4532,7 @@ func _build_cached_liquid_band_base(
 			"surface_center": surface_center,
 			"surface_tangent": tangent,
 			"surface_normal": normal,
-			"surface_boundary": top_boundary_geometry["interface_points"],
+			"surface_boundary": surface_boundary,
 			"surface_boundary_range": tangent_range,
 			"surface_radius_x": surface_radius_x,
 			"surface_boundary_offset": top_offset,
