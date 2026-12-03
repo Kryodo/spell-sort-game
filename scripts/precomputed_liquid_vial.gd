@@ -3690,24 +3690,24 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	# Fit one shared vertical radius to the entire cap instead of clamping
 	# individual samples, which would flatten isolated sections of the ellipse.
 	var full_depth_fits: bool = true
-	for point_index in range(boundary.size()):
-		var t: float = float(point_index) / float(boundary.size() - 1)
-		var normalized_x: float = lerpf(-1.0, 1.0, t)
-		var edge_depth: float = sqrt(maxf(
+	for fit_point_index in range(boundary.size()):
+		var fit_t: float = float(point_index) / float(boundary.size() - 1)
+		var fit_normalized_x: float = lerpf(-1.0, 1.0, fit_t)
+		var fit_edge_depth: float = sqrt(maxf(
 			0.0,
-			1.0 - normalized_x * normalized_x
+			1.0 - fit_normalized_x * fit_normalized_x
 		))
-		var requested_depth: float = radius_y * edge_depth
-		if requested_depth <= 0.05:
+		var fit_requested_depth: float = radius_y * fit_edge_depth
+		if fit_requested_depth <= 0.05:
 			continue
-		var boundary_point: Vector2 = boundary[point_index]
+		var fit_boundary_point: Vector2 = boundary[fit_point_index]
 		if (
 			not Geometry2D.is_point_in_polygon(
-				boundary_point - normal * requested_depth,
+				fit_boundary_point - normal * fit_requested_depth,
 				_cached_chamber_polygon
 			)
 			or not Geometry2D.is_point_in_polygon(
-				boundary_point + normal * requested_depth,
+				fit_boundary_point + normal * fit_requested_depth,
 				_cached_chamber_polygon
 			)
 		):
@@ -3720,24 +3720,24 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		for _iteration in range(7):
 			var candidate_radius: float = (low_depth + high_depth) * 0.5
 			var candidate_fits: bool = true
-			for point_index in range(boundary.size()):
-				var t: float = float(point_index) / float(boundary.size() - 1)
-				var normalized_x: float = lerpf(-1.0, 1.0, t)
-				var edge_depth: float = sqrt(maxf(
+			for candidate_point_index in range(boundary.size()):
+				var candidate_t: float = float(point_index) / float(boundary.size() - 1)
+				var candidate_normalized_x: float = lerpf(-1.0, 1.0, candidate_t)
+				var candidate_edge_depth: float = sqrt(maxf(
 					0.0,
-					1.0 - normalized_x * normalized_x
+					1.0 - candidate_normalized_x * candidate_normalized_x
 				))
-				var candidate_depth: float = candidate_radius * edge_depth
+				var candidate_depth: float = candidate_radius * candidate_edge_depth
 				if candidate_depth <= 0.05:
 					continue
-				var boundary_point: Vector2 = boundary[point_index]
+				var candidate_boundary_point: Vector2 = boundary[candidate_point_index]
 				if (
 					not Geometry2D.is_point_in_polygon(
-						boundary_point - normal * candidate_depth,
+						candidate_boundary_point - normal * candidate_depth,
 						_cached_chamber_polygon
 					)
 					or not Geometry2D.is_point_in_polygon(
-						boundary_point + normal * candidate_depth,
+						candidate_boundary_point + normal * candidate_depth,
 						_cached_chamber_polygon
 					)
 				):
@@ -3764,19 +3764,19 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	# The body interface is the centre row of a complete oval. The two
 	# rounded contours are built on opposite sides of that exact shared row.
 	# Body and meniscus remain separate meshes with independent buffers.
-	for point_index in range(boundary.size()):
-		var t: float = float(point_index) / float(boundary.size() - 1)
-		var normalized_x: float = lerpf(-1.0, 1.0, t)
-		var edge_depth: float = sqrt(maxf(
+	for mesh_point_index in range(boundary.size()):
+		var mesh_t: float = float(point_index) / float(boundary.size() - 1)
+		var mesh_normalized_x: float = lerpf(-1.0, 1.0, mesh_t)
+		var mesh_edge_depth: float = sqrt(maxf(
 			0.0,
-			1.0 - normalized_x * normalized_x
+			1.0 - mesh_normalized_x * mesh_normalized_x
 		))
-		var boundary_point: Vector2 = boundary[point_index]
-		var offset_depth: float = radius_y * edge_depth
-		var rear_point: Vector2 = boundary_point - normal * offset_depth
-		var front_point: Vector2 = boundary_point + normal * offset_depth
+		var mesh_boundary_point: Vector2 = boundary[mesh_point_index]
+		var offset_depth: float = radius_y * mesh_edge_depth
+		var rear_point: Vector2 = mesh_boundary_point - normal * offset_depth
+		var front_point: Vector2 = mesh_boundary_point + normal * offset_depth
 
-		var front_weight: float = 0.5 + 0.5 * edge_depth
+		var front_weight: float = 0.5 + 0.5 * mesh_edge_depth
 		var rear_color: Color = surface_color.darkened(0.10).lerp(
 			surface_color,
 			front_weight * 0.35
@@ -3795,12 +3795,12 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 
 		_mesh_vertices.append(rear_point)
 		_mesh_colors.append(rear_color)
-		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
+		_mesh_uvs.append(Vector2(mesh_normalized_x, surface_animation_marker))
 
 		# This row uses the exact interface positions used by the active body.
-		_mesh_vertices.append(boundary_point)
+		_mesh_vertices.append(mesh_boundary_point)
 		_mesh_colors.append(interface_color)
-		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
+		_mesh_uvs.append(Vector2(mesh_normalized_x, surface_animation_marker))
 
 		_mesh_vertices.append(front_point)
 		_mesh_colors.append(front_color)
