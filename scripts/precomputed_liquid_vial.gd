@@ -2390,67 +2390,6 @@ func _draw_triangulated_solid_liquid_polygon(
 
 
 
-func _get_polygon_line_tangent_range(
-	polygon: PackedVector2Array,
-	centre: Vector2,
-	tangent: Vector2,
-	normal: Vector2,
-	normal_offset: float
-) -> Vector2:
-	if polygon.size() < 3:
-		return Vector2.ZERO
-
-	const LINE_DISTANCE_EPSILON := 0.01
-	var minimum_tangent: float = INF
-	var maximum_tangent: float = -INF
-
-	# Intersect the actual polygon contour with the gravity-aligned surface
-	# line. This also handles a crossing edge whose intersection is not already
-	# present as a polygon vertex after clipping.
-	for edge_index in range(polygon.size()):
-		var first_point: Vector2 = polygon[edge_index]
-		var second_point: Vector2 = polygon[(edge_index + 1) % polygon.size()]
-		var first_distance: float = (
-			(first_point - centre).dot(normal) - normal_offset
-		)
-		var second_distance: float = (
-			(second_point - centre).dot(normal) - normal_offset
-		)
-
-		if absf(first_distance) <= LINE_DISTANCE_EPSILON:
-			var first_tangent: float = (first_point - centre).dot(tangent)
-			minimum_tangent = minf(minimum_tangent, first_tangent)
-			maximum_tangent = maxf(maximum_tangent, first_tangent)
-
-		if absf(second_distance) <= LINE_DISTANCE_EPSILON:
-			var second_tangent: float = (second_point - centre).dot(tangent)
-			minimum_tangent = minf(minimum_tangent, second_tangent)
-			maximum_tangent = maxf(maximum_tangent, second_tangent)
-
-		var crosses_line: bool = (
-			(first_distance < -LINE_DISTANCE_EPSILON
-				and second_distance > LINE_DISTANCE_EPSILON)
-			or (first_distance > LINE_DISTANCE_EPSILON
-				and second_distance < -LINE_DISTANCE_EPSILON)
-		)
-		if crosses_line:
-			var edge_t: float = clampf(
-				first_distance / (first_distance - second_distance),
-				0.0,
-				1.0
-			)
-			var intersection: Vector2 = first_point.lerp(second_point, edge_t)
-			var intersection_tangent: float = (
-				(intersection - centre).dot(tangent)
-			)
-			minimum_tangent = minf(minimum_tangent, intersection_tangent)
-			maximum_tangent = maxf(maximum_tangent, intersection_tangent)
-
-	if minimum_tangent == INF or maximum_tangent - minimum_tangent < 2.0:
-		return Vector2.ZERO
-	return Vector2(minimum_tangent, maximum_tangent)
-
-
 func _valid_liquid_polygons(polygons: Array) -> Array[PackedVector2Array]:
 	# Keep clipping/sanitation here, but defer triangulation until the final
 	# mesh append. The mesh builder already rejects empty or invalid triangles,
@@ -3501,6 +3440,11 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 		var band: Dictionary = _cached_liquid_bands[band_index]
 		if bool(band["is_surface"]):
 			_append_precomputed_active_liquid_body_polygon(band, rect)
+			_append_precomputed_surface_body_boundary_strip(
+				band,
+				rect,
+				_pour_surface_active or _pour_surface_release > 0.001
+			)
 			active_surface = band
 		else:
 			_append_precomputed_polygon(
@@ -3637,7 +3581,7 @@ func _assign_precomputed_mesh(target_layer: MeshInstance2D) -> void:
 
 func _append_precomputed_active_liquid_body_polygon(
 	band: Dictionary,
-	rect: Rect2
+	_rect: Rect2
 ) -> void:
 	var polygon: PackedVector2Array = band["polygon"]
 	var vertex_colors: PackedColorArray = band["vertex_colors"]
@@ -3648,57 +3592,101 @@ func _append_precomputed_active_liquid_body_polygon(
 	if triangle_indices.is_empty() or triangle_indices.size() % 3 != 0:
 		return
 
-	var surface_center: Vector2 = band["surface_center"]
-	var surface_tangent: Vector2 = band["surface_tangent"]
-	var surface_normal: Vector2 = band["surface_normal"]
-	var surface_radius_x: float = maxf(1.0, float(band["surface_radius_x"]))
-	var curve_depth: float = float(band["surface_curve_depth"])
-	var gravity_center: Vector2 = rect.get_center()
-	var surface_tangent_centre: float = (
-		(surface_center - gravity_center).dot(surface_tangent)
-	)
-	var surface_normal_centre: float = (
-		(surface_center - gravity_center).dot(surface_normal)
-	)
-
 	var vertex_offset: int = _mesh_vertices.size()
 	for point_index in range(polygon.size()):
-		var point: Vector2 = polygon[point_index]
-		_mesh_vertices.append(point)
+		_mesh_vertices.append(polygon[point_index])
 		_mesh_colors.append(vertex_colors[point_index])
-
-		var tangent_distance: float = (point - gravity_center).dot(surface_tangent)
-		var curve_position: float = (
-			tangent_distance - surface_tangent_centre
-		) / surface_radius_x
-		var expected_boundary_offset: float = (
-			surface_normal_centre
-			+ _get_liquid_boundary_curve_offset(curve_position, curve_depth)
-			- curve_depth
-		)
-		var point_normal_offset: float = (point - gravity_center).dot(surface_normal)
-		# Only vertices that lie on the actual exposed interface may receive
-		# the meniscus wave. A broad tolerance also captured nearby chamber-wall
-		# and clipping vertices, making the liquid body drift independently at
-		# the left/right endpoints on different fill layers.
-		var is_surface_boundary: bool = (
-			absf(point_normal_offset - expected_boundary_offset) <= 0.05
-			and absf(curve_position) <= 1.0001
-		)
-
-		if is_surface_boundary:
-			var normalized_x: float = clampf(
-				(point - surface_center).dot(surface_tangent) / surface_radius_x,
-				-1.0,
-				1.0
-			)
-			_mesh_uvs.append(Vector2(normalized_x, 0.85))
-		else:
-			_mesh_uvs.append(Vector2.ZERO)
+		# The polygon has intentionally simplified its collinear surface edge.
+		# Animate that edge only through the explicit shared boundary strip.
+		_mesh_uvs.append(Vector2.ZERO)
 
 	for index_value in triangle_indices:
 		_mesh_indices.append(vertex_offset + int(index_value))
 
+
+func _append_precomputed_surface_body_boundary_strip(
+	band: Dictionary,
+	rect: Rect2,
+	pour_effect_enabled: bool
+) -> void:
+	var boundary: PackedVector2Array = band.get(
+		"surface_boundary",
+		PackedVector2Array()
+	)
+	if boundary.size() < 3:
+		return
+
+	var tangent: Vector2 = band["surface_tangent"]
+	var normal: Vector2 = band["surface_normal"]
+	var radius_x: float = maxf(1.0, float(band["surface_radius_x"]))
+	var fill_color: Color = band["fill_color"]
+	var edge_color: Color = fill_color.darkened(0.10)
+	var bottom_color: Color = fill_color.darkened(0.045)
+	var center_color: Color = _liquid_color_with_value_offset(fill_color, 0.10)
+	var surface_animation_marker: float = 1.0 if pour_effect_enabled else 0.6
+	const BODY_EDGE_STRIP_DEPTH := 3.0
+
+	var polygon: PackedVector2Array = band["polygon"]
+	var min_y: float = INF
+	var max_y: float = -INF
+	for point in polygon:
+		min_y = minf(min_y, point.y)
+		max_y = maxf(max_y, point.y)
+
+	var vertex_offset: int = _mesh_vertices.size()
+	for point_index in range(boundary.size()):
+		var sample_t: float = (
+			float(point_index) / float(boundary.size() - 1)
+		)
+		var normalized_x: float = lerpf(-1.0, 1.0, sample_t)
+		var boundary_point: Vector2 = boundary[point_index]
+		var inner_point: Vector2 = boundary_point + normal * BODY_EDGE_STRIP_DEPTH
+
+		# Match the active body's existing horizontal and vertical colour ramp.
+		var horizontal_distance: float = absf(
+			boundary_point.x - rect.get_center().x
+		)
+		var horizontal_weight: float = 1.0 - clampf(
+			horizontal_distance / maxf(1.0, rect.size.x * 0.5),
+			0.0,
+			1.0
+		)
+		var center_weight: float = pow(horizontal_weight, 0.85) * 0.42
+		var vertical_weight: float = clampf(
+			(boundary_point.y - min_y) / maxf(1.0, max_y - min_y),
+			0.0,
+			1.0
+		)
+		var boundary_color: Color = edge_color.lerp(center_color, center_weight)
+		boundary_color = boundary_color.lerp(
+			bottom_color,
+			vertical_weight * 0.08
+		)
+
+		# This top row is sampled at the exact same 97 positions and with the
+		# same shader displacement as the meniscus interface row.
+		_mesh_vertices.append(boundary_point)
+		_mesh_colors.append(boundary_color)
+		_mesh_uvs.append(Vector2(normalized_x, 0.85))
+
+		# A short static return row keeps the moving edge attached to the solid
+		# liquid underneath it, without animating the body's simplified polygon.
+		_mesh_vertices.append(inner_point)
+		_mesh_colors.append(boundary_color)
+		_mesh_uvs.append(Vector2(normalized_x, 0.0))
+
+	for segment_index in range(boundary.size() - 1):
+		var first_top: int = vertex_offset + segment_index * 2
+		var first_inner: int = first_top + 1
+		var second_top: int = first_top + 2
+		var second_inner: int = first_top + 3
+
+		_mesh_indices.append(first_top)
+		_mesh_indices.append(second_top)
+		_mesh_indices.append(second_inner)
+		_mesh_indices.append(first_top)
+		_mesh_indices.append(second_inner)
+		_mesh_indices.append(first_inner)
 
 
 func _append_precomputed_polygon(
@@ -4515,37 +4503,6 @@ func _build_cached_liquid_band_base(
 	var tangent: Vector2 = frame["tangent"]
 	var tangent_range: Vector2 = top_boundary_geometry["range"]
 	var surface_boundary: PackedVector2Array = top_boundary_geometry["interface_points"]
-
-	# The meniscus is attached to the first emitted body fragment below.
-	# Resolve its chord from that same polygon's exact line intersections.
-	# Combining nearby vertices from every fragment can widen or narrow the
-	# cap differently when a fill produces additional clipped pieces.
-	if is_surface and top_curve_depth <= 0.0001 and not render_pieces.is_empty():
-		var clipped_boundary_range: Vector2 = _get_polygon_line_tangent_range(
-			render_pieces[0],
-			centre,
-			tangent,
-			normal,
-			top_offset
-		)
-		if clipped_boundary_range.y - clipped_boundary_range.x > 2.0:
-			tangent_range = clipped_boundary_range
-			surface_boundary.clear()
-			for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
-				var sample_t: float = (
-					float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
-				)
-				var sample_tangent_offset: float = lerpf(
-					tangent_range.x,
-					tangent_range.y,
-					sample_t
-				)
-				surface_boundary.append(
-					centre
-					+ tangent * sample_tangent_offset
-					+ normal * top_offset
-				)
-
 
 	var surface_radius_x: float = maxf(
 		0.0,
