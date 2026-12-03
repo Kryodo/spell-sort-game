@@ -3742,84 +3742,16 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	if radius_x <= 4.0 or radius_y <= 0.0 or boundary.size() < 3:
 		return
 
-	# Preserve a complete oval even where the inner bottle wall narrows.
-	# Fit one shared vertical radius to the entire cap instead of clamping
-	# individual samples, which would flatten isolated sections of the ellipse.
-	var full_depth_fits: bool = true
-	for fit_point_index in range(boundary.size()):
-		var fit_t: float = float(fit_point_index) / float(boundary.size() - 1)
-		var fit_normalized_x: float = lerpf(-1.0, 1.0, fit_t)
-		var fit_edge_depth: float = sqrt(maxf(
-			0.0,
-			1.0 - fit_normalized_x * fit_normalized_x
-		))
-		var fit_requested_depth: float = radius_y * fit_edge_depth
-		if fit_requested_depth <= 0.05:
-			continue
-		var fit_boundary_point: Vector2 = boundary[fit_point_index]
-		if (
-			not Geometry2D.is_point_in_polygon(
-				fit_boundary_point - normal * fit_requested_depth,
-				_cached_chamber_polygon
-			)
-			or not Geometry2D.is_point_in_polygon(
-				fit_boundary_point + normal * fit_requested_depth,
-				_cached_chamber_polygon
-			)
-		):
-			full_depth_fits = false
-			break
-
-	if not full_depth_fits:
-		var low_depth: float = 0.0
-		var high_depth: float = radius_y
-		for _iteration in range(7):
-			var candidate_radius: float = (low_depth + high_depth) * 0.5
-			var candidate_fits: bool = true
-			for candidate_point_index in range(boundary.size()):
-				var candidate_t: float = float(candidate_point_index) / float(boundary.size() - 1)
-				var candidate_normalized_x: float = lerpf(-1.0, 1.0, candidate_t)
-				var candidate_edge_depth: float = sqrt(maxf(
-					0.0,
-					1.0 - candidate_normalized_x * candidate_normalized_x
-				))
-				var candidate_depth: float = candidate_radius * candidate_edge_depth
-				if candidate_depth <= 0.05:
-					continue
-				var candidate_boundary_point: Vector2 = boundary[candidate_point_index]
-				if (
-					not Geometry2D.is_point_in_polygon(
-						candidate_boundary_point - normal * candidate_depth,
-						_cached_chamber_polygon
-					)
-					or not Geometry2D.is_point_in_polygon(
-						candidate_boundary_point + normal * candidate_depth,
-						_cached_chamber_polygon
-					)
-				):
-					candidate_fits = false
-					break
-			if candidate_fits:
-				low_depth = candidate_radius
-			else:
-				high_depth = candidate_radius
-		radius_y = maxf(0.0, low_depth - 0.05)
-
-	# Keep secondary surface effects in sync with the fitted oval dimensions.
-	band["surface_depth"] = radius_y
-	if radius_y <= 0.0:
-		return
-
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
 	var surface_animation_marker: float = 1.0 if pour_effect_enabled else 0.6
-	var vertex_offset: int = _mesh_vertices.size()
 	var rear_edge := PackedVector2Array()
 	var front_edge := PackedVector2Array()
+	var rear_half_polygon := PackedVector2Array()
+	var front_half_polygon := PackedVector2Array()
 
-	# The body interface is the centre row of a complete oval. The two
-	# rounded contours are built on opposite sides of that exact shared row.
-	# Body and meniscus remain separate meshes with independent buffers.
+	# Build both halves around the shared body interface, then clip their
+	# actual contours against the same inset chamber polygon as the liquid.
 	for mesh_point_index in range(boundary.size()):
 		var mesh_t: float = float(mesh_point_index) / float(boundary.size() - 1)
 		var mesh_normalized_x: float = lerpf(-1.0, 1.0, mesh_t)
@@ -3831,329 +3763,121 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		var offset_depth: float = radius_y * mesh_edge_depth
 		var rear_point: Vector2 = mesh_boundary_point - normal * offset_depth
 		var front_point: Vector2 = mesh_boundary_point + normal * offset_depth
-
-		var front_weight: float = 0.5 + 0.5 * mesh_edge_depth
-		var rear_color: Color = surface_color.darkened(0.10).lerp(
-			surface_color,
-			front_weight * 0.35
-		)
-		var interface_color: Color = surface_color.darkened(0.07).lerp(
-			_liquid_color_with_value_offset(surface_color, 0.08),
-			front_weight
-		)
-		var front_color: Color = surface_color.lerp(
-			_liquid_color_with_value_offset(surface_color, 0.12),
-			front_weight
-		)
-
 		rear_edge.append(rear_point)
 		front_edge.append(front_point)
+		rear_half_polygon.append(rear_point)
+		front_half_polygon.append(mesh_boundary_point)
 
-		_mesh_vertices.append(rear_point)
-		_mesh_colors.append(rear_color)
-		_mesh_uvs.append(Vector2(mesh_normalized_x, surface_animation_marker))
+	for reverse_index in range(boundary.size() - 1, -1, -1):
+		rear_half_polygon.append(boundary[reverse_index])
+		front_half_polygon.append(front_edge[reverse_index])
 
-		# This row uses the exact interface positions used by the active body.
-		_mesh_vertices.append(mesh_boundary_point)
-		_mesh_colors.append(interface_color)
-		_mesh_uvs.append(Vector2(mesh_normalized_x, surface_animation_marker))
-
-		_mesh_vertices.append(front_point)
-		_mesh_colors.append(front_color)
-		_mesh_uvs.append(Vector2(mesh_normalized_x, surface_animation_marker))
-
-	# Explicit quads form both halves of the oval without concave triangulation.
-	for segment_index in range(boundary.size() - 1):
-		var first_rear: int = vertex_offset + segment_index * 3
-		var first_interface: int = first_rear + 1
-		var first_front: int = first_rear + 2
-		var second_rear: int = first_rear + 3
-		var second_interface: int = first_rear + 4
-		var second_front: int = first_rear + 5
-
-		# Rear half: rear contour to the shared interface row.
-		_mesh_indices.append(first_rear)
-		_mesh_indices.append(second_rear)
-		_mesh_indices.append(second_interface)
-		_mesh_indices.append(first_rear)
-		_mesh_indices.append(second_interface)
-		_mesh_indices.append(first_interface)
-
-		# Front half: shared interface row to the front contour.
-		_mesh_indices.append(first_interface)
-		_mesh_indices.append(second_interface)
-		_mesh_indices.append(second_front)
-		_mesh_indices.append(first_interface)
-		_mesh_indices.append(second_front)
-		_mesh_indices.append(first_front)
+	_append_precomputed_clipped_surface_half(
+		rear_half_polygon, centre, tangent, normal, radius_x, radius_y,
+		surface_color, surface_animation_marker, false
+	)
+	_append_precomputed_clipped_surface_half(
+		front_half_polygon, centre, tangent, normal, radius_x, radius_y,
+		surface_color, surface_animation_marker, true
+	)
 
 	var liquid_alpha: float = float(band["liquid_alpha"])
 	var rear_ribbon_color: Color = liquid_color.darkened(0.30)
 	rear_ribbon_color.a = 0.42 * liquid_alpha
 	_append_precomputed_surface_ribbon(
-		rear_edge,
-		1.1,
-		rear_ribbon_color,
-		centre,
-		tangent,
-		radius_x,
+		rear_edge, 1.1, rear_ribbon_color, centre, tangent, radius_x,
 		surface_animation_marker
 	)
 	_append_precomputed_surface_ribbon(
-		front_edge,
-		1.2,
+		front_edge, 1.2,
 		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
-		centre,
-		tangent,
-		radius_x,
-		surface_animation_marker
+		centre, tangent, radius_x, surface_animation_marker
 	)
 
 	if pour_effect_enabled:
 		_append_precomputed_pour_mound(
-			centre,
-			tangent,
-			normal,
-			radius_x,
-			radius_y,
-			surface_color
+			centre, tangent, normal, radius_x, radius_y, surface_color
 		)
 		_append_precomputed_pour_ripple(
-			centre,
-			radius_x,
-			radius_y,
-			liquid_color,
-			liquid_alpha
+			centre, radius_x, radius_y, liquid_color, liquid_alpha
 		)
 		_append_precomputed_pour_droplet(
-			centre,
-			tangent,
-			normal,
-			radius_x,
-			radius_y,
-			liquid_color
+			centre, tangent, normal, radius_x, radius_y, liquid_color
 		)
 
 
-
-func _get_pour_mound_height(normalized_x: float) -> float:
-	# One broad, asymmetric swell with a soft trailing curl. Keep the profile
-	# continuous: no separate peaks or deep valleys that read as mountains.
-	var left_t: float = clampf((normalized_x + 0.68) / 0.16, 0.0, 1.0)
-	left_t = left_t * left_t * (3.0 - 2.0 * left_t)
-	var right_t: float = clampf((0.68 - normalized_x) / 0.20, 0.0, 1.0)
-	right_t = right_t * right_t * (3.0 - 2.0 * right_t)
-	var envelope: float = left_t * right_t
-
-	var broad_base: float = 2.4 * exp(-pow(normalized_x / 0.76, 4.0))
-	var main_swell: float = 15.8 * exp(-pow((normalized_x + 0.035) / 0.46, 2.0))
-	var trailing_curl: float = 2.25 * exp(-pow((normalized_x - 0.26) / 0.30, 2.0))
-	var soft_dip: float = 1.05 * exp(-pow((normalized_x - 0.13) / 0.16, 2.0))
-	return maxf(
-		0.0,
-		(broad_base + main_swell + trailing_curl - soft_dip) * envelope
-	)
-
-
-
-func _append_precomputed_pour_mound(
+func _append_precomputed_clipped_surface_half(
+	source_polygon: PackedVector2Array,
 	centre: Vector2,
 	tangent: Vector2,
 	normal: Vector2,
 	radius_x: float,
 	radius_y: float,
-	surface_color: Color
+	surface_color: Color,
+	surface_animation_marker: float,
+	is_front_half: bool
 ) -> void:
-	# Build the mound as a strip of connected quads rather than triangulating
-	# one closed concave polygon. This avoids zero-length end caps at the
-	# places where the raised contour meets the base ellipse.
-	const MOUND_SEGMENTS := 40
-	const MOUND_LEFT := -0.68
-	const MOUND_RIGHT := 0.68
-	const MOUND_TOE_HEIGHT := 0.90
+	if source_polygon.size() < 3 or _cached_chamber_polygon.size() < 3:
+		return
 
-	var top_vertices := PackedVector2Array()
-	var base_vertices := PackedVector2Array()
-	var top_colors := PackedColorArray()
-	var base_colors := PackedColorArray()
+	var clipped_polygons: Array = Geometry2D.intersect_polygons(
+		source_polygon,
+		_cached_chamber_polygon
+	)
+	for clipped_value in clipped_polygons:
+		var polygon: PackedVector2Array = _sanitize_liquid_polygon(clipped_value)
+		if polygon.size() < 3:
+			continue
+		var triangle_indices: PackedInt32Array = Geometry2D.triangulate_polygon(polygon)
+		if triangle_indices.is_empty() or triangle_indices.size() % 3 != 0:
+			continue
 
-	for sample_index in range(MOUND_SEGMENTS + 1):
-		var t: float = float(sample_index) / float(MOUND_SEGMENTS)
-		var normalized_x: float = lerpf(MOUND_LEFT, MOUND_RIGHT, t)
-		var ellipse_ratio: float = sqrt(
-			maxf(0.0, 1.0 - normalized_x * normalized_x)
-		)
-		var ellipse_height: float = ellipse_ratio * radius_y
-		var mound_height: float = maxf(
-			MOUND_TOE_HEIGHT,
-			_get_pour_mound_height(normalized_x)
-		)
-
-		# The base chord crosses the middle of the ellipse, slightly
-		# toward its front half. The plume therefore grows out of the liquid
-		# surface itself instead of hiding behind its far edge.
-		var base_point: Vector2 = (
-			centre
-			+ tangent * (normalized_x * radius_x)
-			+ normal * (radius_y * 0.08)
-		)
-		top_vertices.append(base_point - normal * mound_height)
-		base_vertices.append(base_point)
-
-		var highlight_weight: float = clampf(mound_height / 18.0, 0.0, 1.0)
-		top_colors.append(
-			_liquid_color_with_value_offset(surface_color, 0.025 + highlight_weight * 0.085)
-		)
-
-		# Match the existing ellipse's upper-edge colour at the attached base.
-		var normalized_height: float = 0.08
-		var front_weight: float = 0.5 + 0.5 * normalized_height
-		base_colors.append(
-			surface_color.darkened(0.07).lerp(
-				surface_color.lightened(0.18),
+		var vertex_offset: int = _mesh_vertices.size()
+		for point in polygon:
+			var normalized_x: float = clampf(
+				(point - centre).dot(tangent) / maxf(1.0, radius_x),
+				-1.0,
+				1.0
+			)
+			var edge_depth: float = sqrt(maxf(
+				0.0,
+				1.0 - normalized_x * normalized_x
+			))
+			var front_weight: float = 0.5 + 0.5 * edge_depth
+			var rear_color: Color = surface_color.darkened(0.10).lerp(
+				surface_color,
+				front_weight * 0.35
+			)
+			var interface_color: Color = surface_color.darkened(0.07).lerp(
+				_liquid_color_with_value_offset(surface_color, 0.08),
 				front_weight
 			)
-		)
-
-	var vertex_offset: int = _mesh_vertices.size()
-	var base_vertex_offset: int = vertex_offset + top_vertices.size()
-
-	for point_index in range(top_vertices.size()):
-		_mesh_vertices.append(top_vertices[point_index])
-		_mesh_colors.append(top_colors[point_index])
-		# Dedicated marker: only the raised contour responds to pour-state easing.
-		_mesh_uvs.append(Vector2(
-			lerpf(MOUND_LEFT, MOUND_RIGHT, float(point_index) / float(MOUND_SEGMENTS)),
-			1.25
-		))
-
-	for point_index in range(base_vertices.size()):
-		_mesh_vertices.append(base_vertices[point_index])
-		_mesh_colors.append(base_colors[point_index])
-		_mesh_uvs.append(Vector2.ZERO)
-
-	# Two triangles per segment. Keeping every quad explicit makes the mound
-	# reliable even when its contour approaches zero height at its ends.
-	for segment_index in range(MOUND_SEGMENTS):
-		var top_left: int = vertex_offset + segment_index
-		var top_right: int = top_left + 1
-		var base_left: int = base_vertex_offset + segment_index
-		var base_right: int = base_left + 1
-
-		_mesh_indices.append(top_left)
-		_mesh_indices.append(top_right)
-		_mesh_indices.append(base_right)
-		_mesh_indices.append(top_left)
-		_mesh_indices.append(base_right)
-		_mesh_indices.append(base_left)
-
-
-
-func _append_precomputed_pour_ripple(
-	centre: Vector2,
-	radius_x: float,
-	radius_y: float,
-	liquid_color: Color,
-	liquid_alpha: float
-) -> void:
-	# A thin expanding annulus is part of the active liquid mesh/material.
-	# Its vertices are repositioned over the surface ellipse by the shader.
-	const RIPPLE_SEGMENTS := 48
-	const INNER_MARKER := 1.41
-	const OUTER_MARKER := 1.49
-	var vertex_offset: int = _mesh_vertices.size()
-
-	var inner_color: Color = liquid_color.darkened(0.18)
-	inner_color.a *= 0.82 * liquid_alpha
-	var outer_color: Color = _liquid_color_with_value_offset(liquid_color, 0.12)
-	outer_color.a *= 0.94 * liquid_alpha
-
-	for segment_index in range(RIPPLE_SEGMENTS):
-		var angle_ratio: float = float(segment_index) / float(RIPPLE_SEGMENTS)
-		_mesh_vertices.append(centre)
-		_mesh_colors.append(inner_color)
-		_mesh_uvs.append(Vector2(angle_ratio, INNER_MARKER))
-
-	for segment_index in range(RIPPLE_SEGMENTS):
-		var angle_ratio: float = float(segment_index) / float(RIPPLE_SEGMENTS)
-		_mesh_vertices.append(centre)
-		_mesh_colors.append(outer_color)
-		_mesh_uvs.append(Vector2(angle_ratio, OUTER_MARKER))
-
-	# Two triangles form each segment of the continuous ripple band.
-	for segment_index in range(RIPPLE_SEGMENTS):
-		var next_index: int = (segment_index + 1) % RIPPLE_SEGMENTS
-		var inner_current: int = vertex_offset + segment_index
-		var inner_next: int = vertex_offset + next_index
-		var outer_current: int = vertex_offset + RIPPLE_SEGMENTS + segment_index
-		var outer_next: int = vertex_offset + RIPPLE_SEGMENTS + next_index
-
-		_mesh_indices.append(inner_current)
-		_mesh_indices.append(inner_next)
-		_mesh_indices.append(outer_next)
-		_mesh_indices.append(inner_current)
-		_mesh_indices.append(outer_next)
-		_mesh_indices.append(outer_current)
-
-
-
-func _append_precomputed_pour_droplet(
-	centre: Vector2,
-	tangent: Vector2,
-	normal: Vector2,
-	radius_x: float,
-	radius_y: float,
-	liquid_color: Color
-) -> void:
-	# Two round droplets peel outward from different points and follow distinct arcs.
-	const DROPLET_SEGMENTS := 12
-	const DROPLET_START_X := [-0.24, 0.14]
-	const DROPLET_LANDING_X := [-0.54, 0.47]
-	const DROPLET_RADII := [2.9, 2.35]
-
-	for drop_index in range(2):
-		var start_x: float = float(DROPLET_START_X[drop_index])
-		var landing_x: float = float(DROPLET_LANDING_X[drop_index])
-		var mound_height: float = maxf(
-			0.90,
-			_get_pour_mound_height(start_x)
-		)
-		var drop_radius: float = float(DROPLET_RADII[drop_index])
-		var origin: Vector2 = (
-			centre
-			+ tangent * (start_x * radius_x)
-			+ normal * (radius_y * 0.08 - mound_height - 1.6)
-		)
-		var vertex_offset: int = _mesh_vertices.size()
-		var droplet_color: Color = _liquid_color_with_value_offset(
-			liquid_color,
-			0.07 + float(drop_index) * 0.025
-		)
-		var droplet_uv := Vector2(landing_x, 2.0 + start_x)
-
-		# Centre vertex plus a 12-sided perimeter keeps each particle rounded.
-		_mesh_vertices.append(origin)
-		_mesh_colors.append(droplet_color)
-		_mesh_uvs.append(droplet_uv)
-
-		for segment_index in range(DROPLET_SEGMENTS):
-			var angle: float = TAU * float(segment_index) / float(DROPLET_SEGMENTS)
-			var point: Vector2 = (
-				origin
-				+ tangent * (cos(angle) * drop_radius)
-				+ normal * (sin(angle) * drop_radius)
+			var front_color: Color = surface_color.lerp(
+				_liquid_color_with_value_offset(surface_color, 0.12),
+				front_weight
 			)
+			var signed_depth: float = clampf(
+				(point - centre).dot(normal) / maxf(0.1, radius_y),
+				-1.0,
+				1.0
+			)
+			var vertex_color: Color
+			if is_front_half:
+				vertex_color = interface_color.lerp(
+					front_color,
+					maxf(0.0, signed_depth)
+				)
+			else:
+				vertex_color = rear_color.lerp(
+					interface_color,
+					clampf(signed_depth + 1.0, 0.0, 1.0)
+				)
 			_mesh_vertices.append(point)
-			_mesh_colors.append(droplet_color)
-			_mesh_uvs.append(droplet_uv)
+			_mesh_colors.append(vertex_color)
+			_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
 
-		for segment_index in range(DROPLET_SEGMENTS):
-			var current_ring: int = vertex_offset + 1 + segment_index
-			var next_ring: int = vertex_offset + 1 + ((segment_index + 1) % DROPLET_SEGMENTS)
-			_mesh_indices.append(vertex_offset)
-			_mesh_indices.append(current_ring)
-			_mesh_indices.append(next_ring)
-
+		for index_value in triangle_indices:
+			_mesh_indices.append(vertex_offset + int(index_value))
 
 
 func _append_precomputed_surface_ribbon(
