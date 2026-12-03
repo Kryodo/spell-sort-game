@@ -112,7 +112,7 @@ const SCAN_RIGHT_RATIO := 0.72
 
 const CHAMBER_WIDTH_RATIO := 0.62
 
-const PROFILE_SAMPLES := 384
+const PROFILE_SAMPLES := 160
 
 const PROFILE_SMOOTH_RADIUS := 14
 
@@ -120,11 +120,7 @@ const REFLECTION_BRIDGE_RATIO := 0.035
 
 const CENTRE_SEED_SEARCH_RATIO := 0.12
 
-const LIQUID_SURFACE_MIN_SAMPLES := 48
-
-const LIQUID_SURFACE_MAX_SAMPLES := 256
-
-const LIQUID_SURFACE_MAX_STEP_PIXELS := 0.75
+const LIQUID_SURFACE_SAMPLES := 48
 
 const LIQUID_SIDE_SAMPLES := 32
 
@@ -138,23 +134,13 @@ const LIQUID_MIN_BAND_HEIGHT := 0.05
 
 const LIQUID_BAND_FADE_HEIGHT := 1.5
 
-const LIQUID_BOUNDARY_MIN_SAMPLES := 96
+const LIQUID_BOUNDARY_SAMPLES := 96
 
-const LIQUID_BOUNDARY_MAX_SAMPLES := 512
+const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 
-const LIQUID_BOUNDARY_MAX_STEP_PIXELS := 0.75
+const LIQUID_FLOOR_SAMPLES := 32
 
-const LIQUID_BOUNDARY_MARGIN_PIXELS := 1.5
-
-const LIQUID_CHAMBER_SIDE_MIN_SAMPLES := 112
-
-const LIQUID_SAMPLE_MAX_COUNT := 512
-
-const LIQUID_FLOOR_MAX_SAMPLES := 256
-
-const LIQUID_FLOOR_MIN_SAMPLES := 32
-
-const LIQUID_FLOOR_DEPTH_WIDTH_RATIO := 0.085
+const LIQUID_FLOOR_DEPTH_RATIO := 0.021
 
 # Optional experimental outlet-boundary taper (reference only).
 # It nudges internal colour interfaces toward the lower inner wall near the
@@ -177,6 +163,8 @@ const LIQUID_TILT_CACHE_EPSILON := 0.004
 
 # The outlet point stays inside the foreground half of the mouth aperture.
 # The stream is layered above the glass artwork and below the foreground lip.
+
+const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 
 # The SVG is the sole source of glass highlights. This experiment draws no
 # inherited glass-reflection strokes over the new artwork.
@@ -1910,14 +1898,14 @@ func _build_liquid_chamber_polygon(
 	# The coordinated layer partition, not a neck mask, controls colour placement.
 	var top_y: float = rect.position.y + rect.size.y * top_ratio
 	var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
-	var side_sample_count: int = clampi(
-		ceili((bottom_y - top_y) / LIQUID_BOUNDARY_MAX_STEP_PIXELS),
-		LIQUID_CHAMBER_SIDE_MIN_SAMPLES,
-		LIQUID_SAMPLE_MAX_COUNT
+	_cached_liquid_floor_depth = clampf(
+		rect.size.y * LIQUID_FLOOR_DEPTH_RATIO,
+		5.0,
+		9.5
 	)
 
-	for sample_index in range(side_sample_count + 1):
-		var t: float = float(sample_index) / float(side_sample_count)
+	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES + 1):
+		var t: float = float(sample_index) / float(LIQUID_CHAMBER_SIDE_SAMPLES)
 		var y: float = lerpf(top_y, bottom_y, t)
 		var y_ratio: float = clampf(
 			(y - rect.position.y) / rect.size.y,
@@ -1935,36 +1923,19 @@ func _build_liquid_chamber_polygon(
 
 	var floor_left_x: float = left_wall[left_wall.size() - 1].x
 	var floor_right_x: float = right_wall[right_wall.size() - 1].x
-	var floor_width: float = maxf(1.0, floor_right_x - floor_left_x)
-	# Scale the bottom curvature with the actual inner chamber width, not a
-	# fixed pixel clamp that changes its appearance between 4-, 6- and 8-vial layouts.
-	_cached_liquid_floor_depth = clampf(
-		floor_width * LIQUID_FLOOR_DEPTH_WIDTH_RATIO,
-		2.5,
-		9.5
-	)
-	var floor_sample_count: int = clampi(
-		ceili(floor_width / LIQUID_BOUNDARY_MAX_STEP_PIXELS),
-		LIQUID_FLOOR_MIN_SAMPLES,
-		LIQUID_FLOOR_MAX_SAMPLES
-	)
-	for sample_index in range(1, floor_sample_count + 1):
-		var t: float = float(sample_index) / float(floor_sample_count)
-		var normalized_x: float = t * 2.0 - 1.0
-		# The chamber floor uses the same lower-half ellipse profile as every
-		# internal colour boundary and the exposed liquid surface.
-		var floor_curve: float = sqrt(maxf(0.0, 1.0 - normalized_x * normalized_x))
-		var floor_y: float = bottom_y + floor_curve * _cached_liquid_floor_depth
+	for sample_index in range(1, LIQUID_FLOOR_SAMPLES + 1):
+		var t: float = float(sample_index) / float(LIQUID_FLOOR_SAMPLES)
+		var floor_y: float = bottom_y + sin(PI * t) * _cached_liquid_floor_depth
 		polygon.append(Vector2(
 			lerpf(floor_left_x, floor_right_x, t),
 			floor_y
 		))
 
-	for sample_index in range(side_sample_count - 1, -1, -1):
+	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES - 1, -1, -1):
 		polygon.append(right_wall[sample_index])
 
 	# Erode the measured glass contour by the line's inward half-width plus
-	# the desired clear-glass gap. This safe polygon is shared by every
+	# the desired 2-3 px clear-glass gap. This safe polygon is shared by every
 	# liquid body, surface ellipse, highlight and pour connector.
 	var inset_polygons: Array[PackedVector2Array] = Geometry2D.offset_polygon(
 		polygon,
@@ -1988,132 +1959,19 @@ func _build_liquid_chamber_polygon(
 
 
 
-func _get_liquid_boundary_sample_count(frame: Dictionary) -> int:
-	var projected_width: float = maxf(
-		1.0,
-		float(frame["tangent_max"]) - float(frame["tangent_min"])
-	)
-	return clampi(
-		ceili(projected_width / LIQUID_BOUNDARY_MAX_STEP_PIXELS),
-		LIQUID_BOUNDARY_MIN_SAMPLES,
-		LIQUID_BOUNDARY_MAX_SAMPLES
-	)
-
-
-
 func _get_pour_boundary_sample_distance(
+	rect: Rect2,
 	frame: Dictionary,
-	sample_index: int,
-	sample_count: int
+	sample_index: int
 ) -> float:
-	var sample_min: float = float(frame["tangent_min"]) - LIQUID_BOUNDARY_MARGIN_PIXELS
-	var sample_max: float = float(frame["tangent_max"]) + LIQUID_BOUNDARY_MARGIN_PIXELS
+	var tangent_span: float = float(frame["tangent_span"])
+	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
+	var extended_span: float = tangent_span + margin
 	return lerpf(
-		sample_min,
-		sample_max,
-		float(sample_index) / float(maxi(1, sample_count))
+		-extended_span,
+		extended_span,
+		float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
 	)
-
-
-
-func _get_liquid_boundary_normalized_distance(
-	boundary_tangent_range: Vector2,
-	tangent_distance: float
-) -> float:
-	var tangent_centre: float = (boundary_tangent_range.x + boundary_tangent_range.y) * 0.5
-	var tangent_half_span: float = maxf(
-		1.0,
-		(boundary_tangent_range.y - boundary_tangent_range.x) * 0.5
-	)
-	return clampf(
-		(tangent_distance - tangent_centre) / tangent_half_span,
-		-1.0,
-		1.0
-	)
-
-
-
-func _get_liquid_surface_sample_count(radius_x: float, radius_y: float) -> int:
-	# Ramanujan's ellipse-perimeter approximation keeps surface vertices about
-	# one rendered pixel apart at every vial size without oversampling tiny vials.
-	var major_radius: float = maxf(radius_x, radius_y)
-	var minor_radius: float = minf(radius_x, radius_y)
-	var perimeter_term: float = maxf(
-		0.0,
-		(3.0 * major_radius + minor_radius)
-		* (major_radius + 3.0 * minor_radius)
-	)
-	var perimeter: float = PI * (
-		3.0 * (major_radius + minor_radius)
-		- sqrt(perimeter_term)
-	)
-	var sample_count: int = clampi(
-		ceili(perimeter / LIQUID_SURFACE_MAX_STEP_PIXELS),
-		LIQUID_SURFACE_MIN_SAMPLES,
-		LIQUID_SURFACE_MAX_SAMPLES
-	)
-	if sample_count % 2 != 0:
-		sample_count = mini(LIQUID_SURFACE_MAX_SAMPLES, sample_count + 1)
-	return sample_count
-
-
-
-func _get_liquid_boundary_tangent_range(
-	chamber_polygon: PackedVector2Array,
-	frame: Dictionary,
-	boundary_offset: float
-) -> Vector2:
-	# Intersect the uncurved boundary plane with the actual inner chamber
-	# polygon. This gives exact, fill-specific ellipse endpoints in O(n)
-	# without repeatedly point-sampling the whole polygon during volume solves.
-	var centre: Vector2 = frame["centre"]
-	var tangent: Vector2 = frame["tangent"]
-	var normal: Vector2 = frame["normal"]
-	var minimum_distance: float = INF
-	var maximum_distance: float = -INF
-
-	for edge_index in range(chamber_polygon.size()):
-		var first: Vector2 = chamber_polygon[edge_index]
-		var second: Vector2 = chamber_polygon[
-			(edge_index + 1) % chamber_polygon.size()
-		]
-		var first_relative: Vector2 = first - centre
-		var second_relative: Vector2 = second - centre
-		var first_normal: float = first_relative.dot(normal)
-		var second_normal: float = second_relative.dot(normal)
-		var first_tangent: float = first_relative.dot(tangent)
-		var second_tangent: float = second_relative.dot(tangent)
-		var normal_delta: float = second_normal - first_normal
-
-		if absf(normal_delta) <= 0.0001:
-			if absf(boundary_offset - first_normal) <= 0.001:
-				minimum_distance = minf(
-					minimum_distance,
-					minf(first_tangent, second_tangent)
-				)
-				maximum_distance = maxf(
-					maximum_distance,
-					maxf(first_tangent, second_tangent)
-				)
-			continue
-
-		var edge_weight: float = (boundary_offset - first_normal) / normal_delta
-		if edge_weight < -0.0001 or edge_weight > 1.0001:
-			continue
-		var intersection_distance: float = lerpf(
-			first_tangent,
-			second_tangent,
-			clampf(edge_weight, 0.0, 1.0)
-		)
-		minimum_distance = minf(minimum_distance, intersection_distance)
-		maximum_distance = maxf(maximum_distance, intersection_distance)
-
-	if minimum_distance == INF or maximum_distance <= minimum_distance:
-		return Vector2(
-			float(frame["tangent_min"]),
-			float(frame["tangent_max"])
-		)
-	return Vector2(minimum_distance, maximum_distance)
 
 
 
@@ -2122,12 +1980,11 @@ func _build_pour_wall_profile(
 	frame: Dictionary
 ) -> PackedVector2Array:
 	var profile := PackedVector2Array()
-	var sample_count: int = _get_liquid_boundary_sample_count(frame)
-	for sample_index in range(sample_count + 1):
+	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
 		var tangent_distance: float = _get_pour_boundary_sample_distance(
+			rect,
 			frame,
-			sample_index,
-			sample_count
+			sample_index
 		)
 		var wall_offset: float = _get_lower_inner_wall_normal_offset(
 			frame,
@@ -2220,66 +2077,17 @@ func _get_pouring_taper_progress(
 func _get_liquid_gravity_frame(rect: Rect2, angle: float) -> Dictionary:
 	var tangent := Vector2(cos(angle), -sin(angle))
 	var normal := Vector2(sin(angle), cos(angle))
-	var centre: Vector2 = rect.get_center()
-	var tangent_min: float = INF
-	var tangent_max: float = -INF
-
-	# Normalize every liquid boundary against the actual inset chamber width,
-	# not the much wider outer vessel rectangle.
-	for point in _cached_chamber_polygon:
-		var projection: float = (point - centre).dot(tangent)
-		tangent_min = minf(tangent_min, projection)
-		tangent_max = maxf(tangent_max, projection)
-
-	if tangent_min == INF or tangent_max <= tangent_min:
-		var fallback_span: float = (
-			absf(tangent.x) * rect.size.x * 0.5
-			+ absf(tangent.y) * rect.size.y * 0.5
-		)
-		tangent_min = -fallback_span
-		tangent_max = fallback_span
-
-	var tangent_centre: float = (tangent_min + tangent_max) * 0.5
-	var tangent_half_span: float = maxf(1.0, (tangent_max - tangent_min) * 0.5)
+	var tangent_span: float = (
+		absf(tangent.x) * rect.size.x * 0.5
+		+ absf(tangent.y) * rect.size.y * 0.5
+		+ 8.0
+	)
 	return {
-		"centre": centre,
+		"centre": rect.get_center(),
 		"tangent": tangent,
 		"normal": normal,
-		"tangent_min": tangent_min,
-		"tangent_max": tangent_max,
-		"tangent_center": tangent_centre,
-		"tangent_half_span": tangent_half_span,
-		"tangent_span": tangent_half_span
+		"tangent_span": tangent_span
 	}
-
-
-
-func _get_cached_pour_wall_offset(tangent_distance: float) -> float:
-	if _cached_pour_wall_profile.is_empty():
-		return -1.0e20
-	if tangent_distance <= _cached_pour_wall_profile[0].x:
-		return _cached_pour_wall_profile[0].y
-	var last_index: int = _cached_pour_wall_profile.size() - 1
-	if tangent_distance >= _cached_pour_wall_profile[last_index].x:
-		return _cached_pour_wall_profile[last_index].y
-
-	var low_index: int = 0
-	var high_index: int = last_index
-	while high_index - low_index > 1:
-		var middle_index: int = floori(float(low_index + high_index) * 0.5)
-		if _cached_pour_wall_profile[middle_index].x < tangent_distance:
-			low_index = middle_index
-		else:
-			high_index = middle_index
-
-	var first: Vector2 = _cached_pour_wall_profile[low_index]
-	var second: Vector2 = _cached_pour_wall_profile[high_index]
-	var span: float = maxf(0.0001, second.x - first.x)
-	return lerpf(
-		first.y,
-		second.y,
-		clampf((tangent_distance - first.x) / span, 0.0, 1.0)
-	)
 
 
 
@@ -2295,45 +2103,26 @@ func _build_gravity_half_plane(
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
-	var boundary_tangent_range: Vector2 = _get_liquid_boundary_tangent_range(
-		_cached_chamber_polygon,
-		frame,
-		offset
-	)
-	var boundary_width: float = maxf(
-		1.0,
-		boundary_tangent_range.y - boundary_tangent_range.x
-	)
-	var sample_count: int = clampi(
-		ceili(boundary_width / LIQUID_BOUNDARY_MAX_STEP_PIXELS),
-		LIQUID_BOUNDARY_MIN_SAMPLES,
-		LIQUID_BOUNDARY_MAX_SAMPLES
-	)
+	var tangent_span: float = float(frame["tangent_span"])
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
 
-	# Include the exact wall intersections as vertices. This is important:
-	# both the ellipse and the body must terminate at identical coordinates.
-	boundary.append(
-		centre
-		+ tangent * (boundary_tangent_range.x - LIQUID_BOUNDARY_MARGIN_PIXELS)
-		+ normal * offset
-	)
-	for sample_index in range(sample_count + 1):
-		var tangent_distance: float = lerpf(
-			boundary_tangent_range.x,
-			boundary_tangent_range.y,
-			float(sample_index) / float(sample_count)
+	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
+		var tangent_distance: float = _get_pour_boundary_sample_distance(
+			rect,
+			frame,
+			sample_index
 		)
-		var u: float = _get_liquid_boundary_normalized_distance(
-			boundary_tangent_range,
-			tangent_distance
-		)
+		var u: float = tangent_distance / tangent_span
 		var curve: float = _get_liquid_boundary_curve_offset(u, curve_depth)
 		var normal_offset: float = offset + curve
 
-		if pour_channel_weight > 0.001 and pour_wall_clearance > 0.0:
-			var wall_offset: float = _get_cached_pour_wall_offset(tangent_distance)
+		if (
+			pour_channel_weight > 0.001
+			and pour_wall_clearance > 0.0
+			and _cached_pour_wall_profile.size() == LIQUID_BOUNDARY_SAMPLES + 1
+		):
+			var wall_offset: float = _cached_pour_wall_profile[sample_index].y
 			if wall_offset > -1.0e19:
 				var taper_progress: float = _get_pouring_taper_progress(
 					rect,
@@ -2354,11 +2143,6 @@ func _build_gravity_half_plane(
 			+ tangent * tangent_distance
 			+ normal * normal_offset
 		)
-	boundary.append(
-		centre
-		+ tangent * (boundary_tangent_range.y + LIQUID_BOUNDARY_MARGIN_PIXELS)
-		+ normal * offset
-	)
 
 	var half_plane := PackedVector2Array()
 	if keep_below:
@@ -2563,12 +2347,14 @@ func _get_reference_liquid_area(
 	if fill_units <= 0.0 or chamber_polygon.size() < 3:
 		return 0.0
 
-	# The reference-volume plane is always upright. It uses the same local
-	# wall intersections and exact ellipse endpoints as the rendered bands.
+	# The reference-volume plane is always upright. Only the chamber's
+	# horizontal bounds matter; the inherited helper unnecessarily samples a
+	# much wider off-screen span with the same curved boundary.
 	var frame: Dictionary = _get_liquid_gravity_frame(rect, 0.0)
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
+	var tangent_span: float = float(frame["tangent_span"])
 	var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
 	var top_y: float = rect.position.y + rect.size.y * _window_top_ratio
 	var effective_bottom_y: float = bottom_y + _cached_liquid_floor_depth
@@ -2576,36 +2362,26 @@ func _get_reference_liquid_area(
 		(effective_bottom_y - top_y) * fill_units / float(CAPACITY)
 	)
 	var offset: float = reference_y - centre.y - curve_depth
-	var boundary_tangent_range: Vector2 = _get_liquid_boundary_tangent_range(
-		chamber_polygon,
-		frame,
-		offset
-	)
-	var boundary_width: float = maxf(
-		1.0,
-		boundary_tangent_range.y - boundary_tangent_range.x
-	)
-	var sample_count: int = clampi(
-		ceili(boundary_width / LIQUID_BOUNDARY_MAX_STEP_PIXELS),
-		LIQUID_BOUNDARY_MIN_SAMPLES,
-		LIQUID_BOUNDARY_MAX_SAMPLES
-	)
+
+	var min_x: float = INF
+	var max_x: float = -INF
+	for point in chamber_polygon:
+		min_x = minf(min_x, point.x)
+		max_x = maxf(max_x, point.x)
+
+	# Extend just beyond the chamber so the half-plane's closing edges cannot
+	# intersect it. The curve is still evaluated from the exact same formula.
+	const HORIZONTAL_MARGIN := 8.0
+	var left_x: float = min_x - HORIZONTAL_MARGIN
+	var right_x: float = max_x + HORIZONTAL_MARGIN
 	var boundary := PackedVector2Array()
-	boundary.append(
-		centre
-		+ tangent * (boundary_tangent_range.x - LIQUID_BOUNDARY_MARGIN_PIXELS)
-		+ normal * offset
-	)
-	for sample_index in range(sample_count + 1):
+	for sample_index in range(REFERENCE_AREA_CURVE_SAMPLES + 1):
 		var tangent_distance: float = lerpf(
-			boundary_tangent_range.x,
-			boundary_tangent_range.y,
-			float(sample_index) / float(sample_count)
+			left_x - centre.x,
+			right_x - centre.x,
+			float(sample_index) / float(REFERENCE_AREA_CURVE_SAMPLES)
 		)
-		var normalized_distance: float = _get_liquid_boundary_normalized_distance(
-			boundary_tangent_range,
-			tangent_distance
-		)
+		var normalized_distance: float = tangent_distance / tangent_span
 		var curve: float = _get_liquid_boundary_curve_offset(
 			normalized_distance,
 			curve_depth
@@ -2615,11 +2391,6 @@ func _get_reference_liquid_area(
 			+ tangent * tangent_distance
 			+ normal * (offset + curve)
 		)
-	boundary.append(
-		centre
-		+ tangent * (boundary_tangent_range.y + LIQUID_BOUNDARY_MARGIN_PIXELS)
-		+ normal * offset
-	)
 
 	var half_plane := PackedVector2Array()
 	for point in boundary:
@@ -2775,9 +2546,8 @@ func _get_gravity_boundary_offset(
 
 
 func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
-	# Internal colour interfaces share the chamber floor's elliptical profile.
-	# At full capacity, preserve the original flat top boundary; its exposed
-	# ellipse is centred on that plane instead of becoming another bowl.
+	# Internal colour interfaces reuse the vessel floor's curve depth. The
+	# full-capacity top remains the exposed ellipse, not another bowl.
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
 	return _cached_liquid_floor_depth
@@ -2788,11 +2558,10 @@ func _get_liquid_boundary_curve_offset(
 	normalized_distance: float,
 	curve_depth: float
 ) -> float:
-	# The lower half of an ellipse joins the vertical chamber walls with a
-	# clean tangent and is shared by the floor, every colour interface and
-	# the exposed liquid surface.
-	var normalized_position: float = clampf(normalized_distance, -1.0, 1.0)
-	return curve_depth * sqrt(maxf(0.0, 1.0 - normalized_position * normalized_position))
+	# Match the chamber floor's half-sine bowl: zero at both walls, deepest
+	# at the centre. Adjacent colours use this exact same boundary profile.
+	var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
+	return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
 
 
 
@@ -2907,14 +2676,41 @@ func _get_surface_tangent_range(
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
 	boundary_offset: float,
-	_curve_depth: float
+	curve_depth: float
 ) -> Vector2:
-	# The surface ellipse and body use precisely the same wall intersections.
-	return _get_liquid_boundary_tangent_range(
-		chamber_polygon,
-		frame,
-		boundary_offset
-	)
+	var centre: Vector2 = frame["centre"]
+	var tangent: Vector2 = frame["tangent"]
+	var normal: Vector2 = frame["normal"]
+	var tangent_span: float = float(frame["tangent_span"])
+	var first_inside: float = INF
+	var last_inside: float = -INF
+
+	# The surface line can cross the vessel away from its centre when the
+	# bottle is heavily tilted. Sample both directions instead of guessing
+	# the opening width from a single horizontal profile row.
+	for sample_index in range(LIQUID_SURFACE_EXTENT_SAMPLES + 1):
+		var distance: float = lerpf(
+			-tangent_span,
+			tangent_span,
+			float(sample_index) / float(LIQUID_SURFACE_EXTENT_SAMPLES)
+		)
+		var normalized_distance: float = distance / tangent_span
+		var curve: float = _get_liquid_boundary_curve_offset(
+			normalized_distance,
+			curve_depth
+		)
+		var candidate: Vector2 = (
+			centre
+			+ tangent * distance
+			+ normal * (boundary_offset + curve + 0.25)
+		)
+		if Geometry2D.is_point_in_polygon(candidate, chamber_polygon):
+			first_inside = minf(first_inside, distance)
+			last_inside = maxf(last_inside, distance)
+
+	if first_inside == INF or last_inside <= first_inside:
+		return Vector2.ZERO
+	return Vector2(first_inside, last_inside)
 
 
 
@@ -2943,12 +2739,8 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 	var surface_polygon := PackedVector2Array()
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
-	var surface_sample_count: int = _get_liquid_surface_sample_count(
-		radius_x,
-		radius_y
-	)
-	for sample_index in range(surface_sample_count):
-		var angle: float = TAU * float(sample_index) / float(surface_sample_count)
+	for sample_index in range(LIQUID_SURFACE_SAMPLES):
+		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
 		var normalized_x: float = cos(angle)
 		var wave: float = _get_liquid_surface_wave(normalized_x) * 0.20
 		surface_polygon.append(
@@ -2986,9 +2778,8 @@ func _draw_cached_liquid_surface(band: Dictionary) -> void:
 
 	var rear_edge := PackedVector2Array()
 	var front_edge := PackedVector2Array()
-	var half_samples: int = floori(float(surface_sample_count) * 0.5)
-	for sample_index in range(half_samples + 1):
-		var t: float = float(sample_index) / float(half_samples)
+	for sample_index in range(LIQUID_SURFACE_SAMPLES / 2 + 1):
+		var t: float = float(sample_index) / float(LIQUID_SURFACE_SAMPLES / 2)
 		var rear_angle: float = PI + PI * t
 		var front_angle: float = PI * t
 		rear_edge.append(
@@ -3815,10 +3606,10 @@ func _append_precomputed_active_liquid_body_polygon(
 	var boundary_offset: float = float(band["surface_boundary_offset"])
 	var curve_depth: float = float(band["surface_curve_depth"])
 	var gravity_center: Vector2 = rect.get_center()
-	var boundary_tangent_center: float = float(band["boundary_tangent_center"])
-	var boundary_tangent_half_span: float = maxf(
-		1.0,
-		float(band["boundary_tangent_half_span"])
+	var tangent_span: float = (
+		absf(surface_tangent.x) * rect.size.x * 0.5
+		+ absf(surface_tangent.y) * rect.size.y * 0.5
+		+ 8.0
 	)
 
 	var vertex_offset: int = _mesh_vertices.size()
@@ -3828,11 +3619,7 @@ func _append_precomputed_active_liquid_body_polygon(
 		_mesh_colors.append(vertex_colors[point_index])
 
 		var tangent_distance: float = (point - gravity_center).dot(surface_tangent)
-		var curve_position: float = clampf(
-			(tangent_distance - boundary_tangent_center) / boundary_tangent_half_span,
-			-1.0,
-			1.0
-		)
+		var curve_position: float = tangent_distance / maxf(1.0, tangent_span)
 		var expected_boundary_offset: float = boundary_offset + _get_liquid_boundary_curve_offset(
 			curve_position,
 			curve_depth
@@ -3907,12 +3694,8 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	# Build the undeformed ellipse once. The shader adds the same small wave
 	# displacement used by the original renderer after the clipping is complete.
 	var surface_polygon := PackedVector2Array()
-	var surface_sample_count: int = _get_liquid_surface_sample_count(
-		radius_x,
-		radius_y
-	)
-	for sample_index in range(surface_sample_count):
-		var angle: float = TAU * float(sample_index) / float(surface_sample_count)
+	for sample_index in range(LIQUID_SURFACE_SAMPLES):
+		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
 		surface_polygon.append(
 			centre
 			+ tangent * (cos(angle) * radius_x)
@@ -3960,7 +3743,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	# their polygons are built only when the cached liquid mesh changes.
 	var rear_edge := PackedVector2Array()
 	var front_edge := PackedVector2Array()
-	var half_samples: int = floori(float(surface_sample_count) * 0.5)
+	var half_samples: int = int(LIQUID_SURFACE_SAMPLES / 2)
 	for sample_index in range(half_samples + 1):
 		var t: float = float(sample_index) / float(half_samples)
 		var rear_angle: float = PI + PI * t
@@ -4502,11 +4285,6 @@ func _build_cached_liquid_band_base(
 	is_surface: bool
 ) -> Array[Dictionary]:
 	var top_curve_depth: float = _get_liquid_boundary_curve_depth(top_units)
-	var surface_depth: float = (
-		top_curve_depth
-		if top_curve_depth > 0.001
-		else clampf(rect.size.y * 0.032, 5.0, 10.0)
-	)
 	var top_channel_weight: float = _get_pouring_boundary_weight(top_units)
 	var top_wall_clearance: float = _get_pouring_boundary_clearance(top_units)
 	var top_offset: float = _get_cached_boundary_offset(
@@ -4598,7 +4376,7 @@ func _build_cached_liquid_band_base(
 	var surface_center: Vector2 = (
 		centre
 		+ tangent * ((tangent_range.x + tangent_range.y) * 0.5)
-		+ normal * top_offset
+		+ normal * (top_offset + top_curve_depth)
 	)
 	var output_bands: Array[Dictionary] = []
 	for piece_index in range(render_pieces.size()):
@@ -4638,12 +4416,7 @@ func _build_cached_liquid_band_base(
 			"surface_radius_x": surface_radius_x,
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
-			"surface_depth": surface_depth,
-			"boundary_tangent_center": (tangent_range.x + tangent_range.y) * 0.5,
-			"boundary_tangent_half_span": maxf(
-				1.0,
-				(tangent_range.y - tangent_range.x) * 0.5
-			),
+			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
 			"is_surface": is_surface and piece_index == 0,
 			"is_top_essence": is_surface
 		})
