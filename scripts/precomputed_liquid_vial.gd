@@ -3373,6 +3373,12 @@ func _rebuild_precomputed_liquid_mesh(rect: Rect2) -> void:
 		_active_liquid_mesh_layer.visible = false
 		_active_surface_mesh_layer.mesh = null
 		_active_surface_mesh_layer.visible = false
+		_active_mesh_cached_colors.clear()
+		_active_mesh_cached_uvs.clear()
+		_active_mesh_cached_indices.clear()
+		_active_surface_mesh_cached_colors.clear()
+		_active_surface_mesh_cached_uvs.clear()
+		_active_surface_mesh_cached_indices.clear()
 		_static_mesh_signature = ""
 		_precomputed_mesh_dirty = false
 		_precomputed_mesh_rect = rect
@@ -3692,9 +3698,25 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 			1.0 - normalized_x * normalized_x
 		))
 		var boundary_point: Vector2 = boundary[point_index]
-		var inner_point: Vector2 = boundary_point + normal * (
-			2.0 * radius_y * edge_depth
-		)
+		var requested_depth: float = 2.0 * radius_y * edge_depth
+		var safe_depth: float = requested_depth
+		var inner_point: Vector2 = boundary_point + normal * safe_depth
+		if (
+			requested_depth > 0.05
+			and not Geometry2D.is_point_in_polygon(inner_point, _cached_chamber_polygon)
+		):
+			var low_depth: float = 0.0
+			var high_depth: float = requested_depth
+			for _iteration in range(6):
+				var middle_depth: float = (low_depth + high_depth) * 0.5
+				var candidate_point: Vector2 = boundary_point + normal * middle_depth
+				if Geometry2D.is_point_in_polygon(candidate_point, _cached_chamber_polygon):
+					low_depth = middle_depth
+				else:
+					high_depth = middle_depth
+			safe_depth = maxf(0.0, low_depth - 0.05)
+			inner_point = boundary_point + normal * safe_depth
+
 		var front_weight: float = 0.5 + 0.5 * edge_depth
 		var edge_color: Color = surface_color.darkened(0.07).lerp(
 			_liquid_color_with_value_offset(surface_color, 0.08),
