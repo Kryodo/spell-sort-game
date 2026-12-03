@@ -3616,9 +3616,14 @@ func _append_precomputed_active_liquid_body_polygon(
 			- curve_depth
 		)
 		var point_normal_offset: float = (point - gravity_center).dot(surface_normal)
-		var is_surface_boundary: bool = absf(
-			point_normal_offset - expected_boundary_offset
-		) <= 1.8
+		# Only vertices that lie on the actual exposed interface may receive
+		# the meniscus wave. A broad tolerance also captured nearby chamber-wall
+		# and clipping vertices, making the liquid body drift independently at
+		# the left/right endpoints on different fill layers.
+		var is_surface_boundary: bool = (
+			absf(point_normal_offset - expected_boundary_offset) <= 0.05
+			and absf(curve_position) <= 1.0001
+		)
 
 		if is_surface_boundary:
 			var normalized_x: float = clampf(
