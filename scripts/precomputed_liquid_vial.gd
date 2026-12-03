@@ -2117,7 +2117,6 @@ func _build_gravity_half_plane(
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
-	var tangent_span: float = float(frame["tangent_span"])
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
 
@@ -2127,7 +2126,10 @@ func _build_gravity_half_plane(
 			frame,
 			sample_index
 		)
-		var u: float = tangent_distance / tangent_span
+		var u: float = _get_liquid_boundary_normalized_distance(
+			frame,
+			tangent_distance
+		)
 		var curve: float = _get_liquid_boundary_curve_offset(u, curve_depth)
 		var normal_offset: float = offset + curve
 
@@ -2368,7 +2370,6 @@ func _get_reference_liquid_area(
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
-	var tangent_span: float = float(frame["tangent_span"])
 	var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
 	var top_y: float = rect.position.y + rect.size.y * _window_top_ratio
 	var effective_bottom_y: float = bottom_y + _cached_liquid_floor_depth
@@ -2395,7 +2396,10 @@ func _get_reference_liquid_area(
 			right_x - centre.x,
 			float(sample_index) / float(REFERENCE_AREA_CURVE_SAMPLES)
 		)
-		var normalized_distance: float = tangent_distance / tangent_span
+		var normalized_distance: float = _get_liquid_boundary_normalized_distance(
+			frame,
+			tangent_distance
+		)
 		var curve: float = _get_liquid_boundary_curve_offset(
 			normalized_distance,
 			curve_depth
@@ -2568,12 +2572,23 @@ func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
 
 
 
+func _get_liquid_boundary_normalized_distance(
+	frame: Dictionary,
+	tangent_distance: float
+) -> float:
+	var tangent_range: Vector2 = frame["boundary_tangent_range"]
+	var tangent_centre: float = (tangent_range.x + tangent_range.y) * 0.5
+	var tangent_half_span: float = maxf(1.0, (tangent_range.y - tangent_range.x) * 0.5)
+	return (tangent_distance - tangent_centre) / tangent_half_span
+
+
+
 func _get_liquid_boundary_curve_offset(
 	normalized_distance: float,
 	curve_depth: float
 ) -> float:
-	# Match the chamber floor's half-sine bowl: zero at both walls, deepest
-	# at the centre. Adjacent colours use this exact same boundary profile.
+	# Match the chamber floor's half-sine bowl: zero at both projected inner
+	# walls, deepest at the chamber centre. Adjacent colours reuse this profile.
 	var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
 	return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
 
@@ -2708,7 +2723,10 @@ func _get_surface_tangent_range(
 			tangent_span,
 			float(sample_index) / float(LIQUID_SURFACE_EXTENT_SAMPLES)
 		)
-		var normalized_distance: float = distance / tangent_span
+		var normalized_distance: float = _get_liquid_boundary_normalized_distance(
+			frame,
+			distance
+		)
 		var curve: float = _get_liquid_boundary_curve_offset(
 			normalized_distance,
 			curve_depth
@@ -3620,12 +3638,6 @@ func _append_precomputed_active_liquid_body_polygon(
 	var boundary_offset: float = float(band["surface_boundary_offset"])
 	var curve_depth: float = float(band["surface_curve_depth"])
 	var gravity_center: Vector2 = rect.get_center()
-	var tangent_span: float = (
-		absf(surface_tangent.x) * rect.size.x * 0.5
-		+ absf(surface_tangent.y) * rect.size.y * 0.5
-		+ 8.0
-	)
-
 	var vertex_offset: int = _mesh_vertices.size()
 	for point_index in range(polygon.size()):
 		var point: Vector2 = polygon[point_index]
@@ -3633,7 +3645,10 @@ func _append_precomputed_active_liquid_body_polygon(
 		_mesh_colors.append(vertex_colors[point_index])
 
 		var tangent_distance: float = (point - gravity_center).dot(surface_tangent)
-		var curve_position: float = tangent_distance / maxf(1.0, tangent_span)
+		var curve_position: float = _get_liquid_boundary_normalized_distance(
+			band,
+			tangent_distance
+		)
 		var expected_boundary_offset: float = boundary_offset + _get_liquid_boundary_curve_offset(
 			curve_position,
 			curve_depth
@@ -4428,6 +4443,7 @@ func _build_cached_liquid_band_base(
 			"surface_tangent": tangent,
 			"surface_normal": normal,
 			"surface_radius_x": surface_radius_x,
+			"boundary_tangent_range": frame["boundary_tangent_range"],
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
 			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
