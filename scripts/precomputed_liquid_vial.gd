@@ -3893,6 +3893,227 @@ func _append_precomputed_clipped_surface_half(
 			_mesh_indices.append(vertex_offset + int(index_value))
 
 
+
+func _get_pour_mound_height(normalized_x: float) -> float:
+	# One broad, asymmetric swell with a soft trailing curl. Keep the profile
+	# continuous: no separate peaks or deep valleys that read as mountains.
+	var left_t: float = clampf((normalized_x + 0.68) / 0.16, 0.0, 1.0)
+	left_t = left_t * left_t * (3.0 - 2.0 * left_t)
+	var right_t: float = clampf((0.68 - normalized_x) / 0.20, 0.0, 1.0)
+	right_t = right_t * right_t * (3.0 - 2.0 * right_t)
+	var envelope: float = left_t * right_t
+
+	var broad_base: float = 2.4 * exp(-pow(normalized_x / 0.76, 4.0))
+	var main_swell: float = 15.8 * exp(-pow((normalized_x + 0.035) / 0.46, 2.0))
+	var trailing_curl: float = 2.25 * exp(-pow((normalized_x - 0.26) / 0.30, 2.0))
+	var soft_dip: float = 1.05 * exp(-pow((normalized_x - 0.13) / 0.16, 2.0))
+	return maxf(
+		0.0,
+		(broad_base + main_swell + trailing_curl - soft_dip) * envelope
+	)
+
+
+
+func _append_precomputed_pour_mound(
+	centre: Vector2,
+	tangent: Vector2,
+	normal: Vector2,
+	radius_x: float,
+	radius_y: float,
+	surface_color: Color
+) -> void:
+	# Build the mound as a strip of connected quads rather than triangulating
+	# one closed concave polygon. This avoids zero-length end caps at the
+	# places where the raised contour meets the base ellipse.
+	const MOUND_SEGMENTS := 40
+	const MOUND_LEFT := -0.68
+	const MOUND_RIGHT := 0.68
+	const MOUND_TOE_HEIGHT := 0.90
+
+	var top_vertices := PackedVector2Array()
+	var base_vertices := PackedVector2Array()
+	var top_colors := PackedColorArray()
+	var base_colors := PackedColorArray()
+
+	for sample_index in range(MOUND_SEGMENTS + 1):
+		var t: float = float(sample_index) / float(MOUND_SEGMENTS)
+		var normalized_x: float = lerpf(MOUND_LEFT, MOUND_RIGHT, t)
+		var ellipse_ratio: float = sqrt(
+			maxf(0.0, 1.0 - normalized_x * normalized_x)
+		)
+		var ellipse_height: float = ellipse_ratio * radius_y
+		var mound_height: float = maxf(
+			MOUND_TOE_HEIGHT,
+			_get_pour_mound_height(normalized_x)
+		)
+
+		# The base chord crosses the middle of the ellipse, slightly
+		# toward its front half. The plume therefore grows out of the liquid
+		# surface itself instead of hiding behind its far edge.
+		var base_point: Vector2 = (
+			centre
+			+ tangent * (normalized_x * radius_x)
+			+ normal * (radius_y * 0.08)
+		)
+		top_vertices.append(base_point - normal * mound_height)
+		base_vertices.append(base_point)
+
+		var highlight_weight: float = clampf(mound_height / 18.0, 0.0, 1.0)
+		top_colors.append(
+			_liquid_color_with_value_offset(surface_color, 0.025 + highlight_weight * 0.085)
+		)
+
+		# Match the existing ellipse's upper-edge colour at the attached base.
+		var normalized_height: float = 0.08
+		var front_weight: float = 0.5 + 0.5 * normalized_height
+		base_colors.append(
+			surface_color.darkened(0.07).lerp(
+				surface_color.lightened(0.18),
+				front_weight
+			)
+		)
+
+	var vertex_offset: int = _mesh_vertices.size()
+	var base_vertex_offset: int = vertex_offset + top_vertices.size()
+
+	for point_index in range(top_vertices.size()):
+		_mesh_vertices.append(top_vertices[point_index])
+		_mesh_colors.append(top_colors[point_index])
+		# Dedicated marker: only the raised contour responds to pour-state easing.
+		_mesh_uvs.append(Vector2(
+			lerpf(MOUND_LEFT, MOUND_RIGHT, float(point_index) / float(MOUND_SEGMENTS)),
+			1.25
+		))
+
+	for point_index in range(base_vertices.size()):
+		_mesh_vertices.append(base_vertices[point_index])
+		_mesh_colors.append(base_colors[point_index])
+		_mesh_uvs.append(Vector2.ZERO)
+
+	# Two triangles per segment. Keeping every quad explicit makes the mound
+	# reliable even when its contour approaches zero height at its ends.
+	for segment_index in range(MOUND_SEGMENTS):
+		var top_left: int = vertex_offset + segment_index
+		var top_right: int = top_left + 1
+		var base_left: int = base_vertex_offset + segment_index
+		var base_right: int = base_left + 1
+
+		_mesh_indices.append(top_left)
+		_mesh_indices.append(top_right)
+		_mesh_indices.append(base_right)
+		_mesh_indices.append(top_left)
+		_mesh_indices.append(base_right)
+		_mesh_indices.append(base_left)
+
+
+
+func _append_precomputed_pour_ripple(
+	centre: Vector2,
+	radius_x: float,
+	radius_y: float,
+	liquid_color: Color,
+	liquid_alpha: float
+) -> void:
+	# A thin expanding annulus is part of the active liquid mesh/material.
+	# Its vertices are repositioned over the surface ellipse by the shader.
+	const RIPPLE_SEGMENTS := 48
+	const INNER_MARKER := 1.41
+	const OUTER_MARKER := 1.49
+	var vertex_offset: int = _mesh_vertices.size()
+
+	var inner_color: Color = liquid_color.darkened(0.18)
+	inner_color.a *= 0.82 * liquid_alpha
+	var outer_color: Color = _liquid_color_with_value_offset(liquid_color, 0.12)
+	outer_color.a *= 0.94 * liquid_alpha
+
+	for segment_index in range(RIPPLE_SEGMENTS):
+		var angle_ratio: float = float(segment_index) / float(RIPPLE_SEGMENTS)
+		_mesh_vertices.append(centre)
+		_mesh_colors.append(inner_color)
+		_mesh_uvs.append(Vector2(angle_ratio, INNER_MARKER))
+
+	for segment_index in range(RIPPLE_SEGMENTS):
+		var angle_ratio: float = float(segment_index) / float(RIPPLE_SEGMENTS)
+		_mesh_vertices.append(centre)
+		_mesh_colors.append(outer_color)
+		_mesh_uvs.append(Vector2(angle_ratio, OUTER_MARKER))
+
+	# Two triangles form each segment of the continuous ripple band.
+	for segment_index in range(RIPPLE_SEGMENTS):
+		var next_index: int = (segment_index + 1) % RIPPLE_SEGMENTS
+		var inner_current: int = vertex_offset + segment_index
+		var inner_next: int = vertex_offset + next_index
+		var outer_current: int = vertex_offset + RIPPLE_SEGMENTS + segment_index
+		var outer_next: int = vertex_offset + RIPPLE_SEGMENTS + next_index
+
+		_mesh_indices.append(inner_current)
+		_mesh_indices.append(inner_next)
+		_mesh_indices.append(outer_next)
+		_mesh_indices.append(inner_current)
+		_mesh_indices.append(outer_next)
+		_mesh_indices.append(outer_current)
+
+
+
+func _append_precomputed_pour_droplet(
+	centre: Vector2,
+	tangent: Vector2,
+	normal: Vector2,
+	radius_x: float,
+	radius_y: float,
+	liquid_color: Color
+) -> void:
+	# Two round droplets peel outward from different points and follow distinct arcs.
+	const DROPLET_SEGMENTS := 12
+	const DROPLET_START_X := [-0.24, 0.14]
+	const DROPLET_LANDING_X := [-0.54, 0.47]
+	const DROPLET_RADII := [2.9, 2.35]
+
+	for drop_index in range(2):
+		var start_x: float = float(DROPLET_START_X[drop_index])
+		var landing_x: float = float(DROPLET_LANDING_X[drop_index])
+		var mound_height: float = maxf(
+			0.90,
+			_get_pour_mound_height(start_x)
+		)
+		var drop_radius: float = float(DROPLET_RADII[drop_index])
+		var origin: Vector2 = (
+			centre
+			+ tangent * (start_x * radius_x)
+			+ normal * (radius_y * 0.08 - mound_height - 1.6)
+		)
+		var vertex_offset: int = _mesh_vertices.size()
+		var droplet_color: Color = _liquid_color_with_value_offset(
+			liquid_color,
+			0.07 + float(drop_index) * 0.025
+		)
+		var droplet_uv := Vector2(landing_x, 2.0 + start_x)
+
+		# Centre vertex plus a 12-sided perimeter keeps each particle rounded.
+		_mesh_vertices.append(origin)
+		_mesh_colors.append(droplet_color)
+		_mesh_uvs.append(droplet_uv)
+
+		for segment_index in range(DROPLET_SEGMENTS):
+			var angle: float = TAU * float(segment_index) / float(DROPLET_SEGMENTS)
+			var point: Vector2 = (
+				origin
+				+ tangent * (cos(angle) * drop_radius)
+				+ normal * (sin(angle) * drop_radius)
+			)
+			_mesh_vertices.append(point)
+			_mesh_colors.append(droplet_color)
+			_mesh_uvs.append(droplet_uv)
+
+		for segment_index in range(DROPLET_SEGMENTS):
+			var current_ring: int = vertex_offset + 1 + segment_index
+			var next_ring: int = vertex_offset + 1 + ((segment_index + 1) % DROPLET_SEGMENTS)
+			_mesh_indices.append(vertex_offset)
+			_mesh_indices.append(current_ring)
+			_mesh_indices.append(next_ring)
+
+
+
 func _append_precomputed_surface_ribbon(
 	edge_points: PackedVector2Array,
 	width: float,
