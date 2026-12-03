@@ -2147,6 +2147,7 @@ func _build_gravity_half_plane(
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
+	var tangent_span: float = float(frame["tangent_span"])
 	var sample_count: int = _get_liquid_boundary_sample_count(frame)
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
