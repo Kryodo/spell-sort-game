@@ -123,6 +123,10 @@ const CENTRE_SEED_SEARCH_RATIO := 0.12
 
 const LIQUID_SURFACE_SAMPLES := 48
 
+# A/B diagnostic: disable the decorative meniscus edge ribbons to isolate
+# their subpixel coverage from the underlying ellipse/body endpoint geometry.
+const ENABLE_SURFACE_EDGE_RIBBONS := false
+
 const LIQUID_SIDE_SAMPLES := 32
 
 const LIQUID_GLASS_CLEARANCE_PIXELS := 6.2
@@ -3849,18 +3853,19 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		surface_color, surface_animation_marker, true
 	)
 
-	var liquid_alpha: float = float(band["liquid_alpha"])
-	var rear_ribbon_color: Color = liquid_color.darkened(0.30)
-	rear_ribbon_color.a = 0.42 * liquid_alpha
-	_append_precomputed_surface_ribbon(
-		rear_edge, 1.1, rear_ribbon_color, centre, tangent, radius_x,
-		surface_animation_marker
-	)
-	_append_precomputed_surface_ribbon(
-		front_edge, 1.2,
-		Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
-		centre, tangent, radius_x, surface_animation_marker
-	)
+	if ENABLE_SURFACE_EDGE_RIBBONS:
+		var liquid_alpha: float = float(band["liquid_alpha"])
+		var rear_ribbon_color: Color = liquid_color.darkened(0.30)
+		rear_ribbon_color.a = 0.42 * liquid_alpha
+		_append_precomputed_surface_ribbon(
+			rear_edge, 1.1, rear_ribbon_color, centre, tangent, radius_x,
+			surface_animation_marker
+		)
+		_append_precomputed_surface_ribbon(
+			front_edge, 1.2,
+			Color(0.96, 1.0, 0.94, 0.24 * liquid_alpha),
+			centre, tangent, radius_x, surface_animation_marker
+		)
 
 	if pour_effect_enabled:
 		_append_precomputed_pour_mound(
