@@ -1960,16 +1960,17 @@ func _build_liquid_chamber_polygon(
 
 
 func _get_pour_boundary_sample_distance(
-	rect: Rect2,
+	_rect: Rect2,
 	frame: Dictionary,
 	sample_index: int
 ) -> float:
-	var tangent_span: float = float(frame["tangent_span"])
-	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
-	var extended_span: float = tangent_span + margin
+	var boundary_tangent_range: Vector2 = frame["boundary_tangent_range"]
+	const EXTENSION_PIXELS := 4.0
+	var sample_min: float = boundary_tangent_range.x - EXTENSION_PIXELS
+	var sample_max: float = boundary_tangent_range.y + EXTENSION_PIXELS
 	return lerpf(
-		-extended_span,
-		extended_span,
+		sample_min,
+		sample_max,
 		float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
 	)
 
@@ -2077,16 +2078,29 @@ func _get_pouring_taper_progress(
 func _get_liquid_gravity_frame(rect: Rect2, angle: float) -> Dictionary:
 	var tangent := Vector2(cos(angle), -sin(angle))
 	var normal := Vector2(sin(angle), cos(angle))
+	var centre: Vector2 = rect.get_center()
 	var tangent_span: float = (
 		absf(tangent.x) * rect.size.x * 0.5
 		+ absf(tangent.y) * rect.size.y * 0.5
 		+ 8.0
 	)
+	var boundary_min: float = INF
+	var boundary_max: float = -INF
+	for point in _cached_chamber_polygon:
+		var projected_distance: float = (point - centre).dot(tangent)
+		boundary_min = minf(boundary_min, projected_distance)
+		boundary_max = maxf(boundary_max, projected_distance)
+
+	if boundary_min == INF or boundary_max <= boundary_min:
+		boundary_min = -tangent_span
+		boundary_max = tangent_span
+
 	return {
-		"centre": rect.get_center(),
+		"centre": centre,
 		"tangent": tangent,
 		"normal": normal,
-		"tangent_span": tangent_span
+		"tangent_span": tangent_span,
+		"boundary_tangent_range": Vector2(boundary_min, boundary_max)
 	}
 
 
