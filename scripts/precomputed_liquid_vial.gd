@@ -2110,19 +2110,22 @@ func _get_liquid_boundary_normalized_distance(
 
 
 func _get_liquid_boundary_sample_distances(
-	tangent_range: Vector2,
+	boundary_range: Vector2,
+	chamber_range: Vector2,
 	sample_count: int,
 	extension: float
 ) -> PackedFloat32Array:
 	var distances := PackedFloat32Array()
-	distances.append(tangent_range.x - extension)
+	# Keep the half-plane's closing edges beyond the full chamber. The exact
+	# fill-level endpoints are inserted inside that safe outer span.
+	distances.append(chamber_range.x - extension)
 	for sample_index in range(sample_count + 1):
 		distances.append(lerpf(
-			tangent_range.x,
-			tangent_range.y,
+			boundary_range.x,
+			boundary_range.y,
 			float(sample_index) / float(maxi(1, sample_count))
 		))
-	distances.append(tangent_range.y + extension)
+	distances.append(chamber_range.y + extension)
 	return distances
 
 
@@ -2302,6 +2305,7 @@ func _build_gravity_half_plane(
 	if use_exact_endpoints:
 		sample_distances = _get_liquid_boundary_sample_distances(
 			boundary_tangent_range,
+			frame["boundary_tangent_range"],
 			LIQUID_BOUNDARY_SAMPLES,
 			LIQUID_BOUNDARY_ENDPOINT_EXTENSION_PIXELS
 		)
@@ -2593,6 +2597,7 @@ func _get_reference_liquid_area(
 	if use_exact_endpoints:
 		sample_distances = _get_liquid_boundary_sample_distances(
 			boundary_tangent_range,
+			frame["boundary_tangent_range"],
 			REFERENCE_AREA_CURVE_SAMPLES,
 			HORIZONTAL_MARGIN
 		)
