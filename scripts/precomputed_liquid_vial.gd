@@ -3691,7 +3691,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	# individual samples, which would flatten isolated sections of the ellipse.
 	var full_depth_fits: bool = true
 	for fit_point_index in range(boundary.size()):
-		var fit_t: float = float(point_index) / float(boundary.size() - 1)
+		var fit_t: float = float(fit_point_index) / float(boundary.size() - 1)
 		var fit_normalized_x: float = lerpf(-1.0, 1.0, fit_t)
 		var fit_edge_depth: float = sqrt(maxf(
 			0.0,
@@ -3721,7 +3721,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 			var candidate_radius: float = (low_depth + high_depth) * 0.5
 			var candidate_fits: bool = true
 			for candidate_point_index in range(boundary.size()):
-				var candidate_t: float = float(point_index) / float(boundary.size() - 1)
+				var candidate_t: float = float(candidate_point_index) / float(boundary.size() - 1)
 				var candidate_normalized_x: float = lerpf(-1.0, 1.0, candidate_t)
 				var candidate_edge_depth: float = sqrt(maxf(
 					0.0,
@@ -3765,7 +3765,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	# rounded contours are built on opposite sides of that exact shared row.
 	# Body and meniscus remain separate meshes with independent buffers.
 	for mesh_point_index in range(boundary.size()):
-		var mesh_t: float = float(point_index) / float(boundary.size() - 1)
+		var mesh_t: float = float(mesh_point_index) / float(boundary.size() - 1)
 		var mesh_normalized_x: float = lerpf(-1.0, 1.0, mesh_t)
 		var mesh_edge_depth: float = sqrt(maxf(
 			0.0,
@@ -3804,7 +3804,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 
 		_mesh_vertices.append(front_point)
 		_mesh_colors.append(front_color)
-		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
+		_mesh_uvs.append(Vector2(mesh_normalized_x, surface_animation_marker))
 
 	# Explicit quads form both halves of the oval without concave triangulation.
 	for segment_index in range(boundary.size() - 1):
