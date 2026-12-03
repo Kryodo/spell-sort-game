@@ -2076,6 +2076,7 @@ func _uses_exact_upright_boundary(frame: Dictionary, curve_depth: float) -> bool
 	return (
 		curve_depth > 0.001
 		and absf(float(frame["angle"])) <= LIQUID_BOUNDARY_ENDPOINT_TILT_EPSILON
+		and absf(_tilt) <= LIQUID_BOUNDARY_ENDPOINT_TILT_EPSILON
 		and _pour_visual_weight <= 0.001
 		and _cached_chamber_scanline_profile.size() >= 2
 	)
