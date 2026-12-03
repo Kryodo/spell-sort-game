@@ -3669,7 +3669,7 @@ func _append_precomputed_surface_body_boundary_strip(
 		# same shader displacement as the meniscus interface row.
 		_mesh_vertices.append(boundary_point)
 		_mesh_colors.append(boundary_color)
-		_mesh_uvs.append(Vector2(normalized_x, 0.85))
+		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
 
 		# A short static return row keeps the moving edge attached to the solid
 		# liquid underneath it, without animating the body's simplified polygon.
