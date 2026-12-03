@@ -3591,11 +3591,13 @@ func _append_precomputed_active_liquid_body_polygon(
 	var surface_tangent: Vector2 = band["surface_tangent"]
 	var surface_normal: Vector2 = band["surface_normal"]
 	var surface_radius_x: float = maxf(1.0, float(band["surface_radius_x"]))
-	var boundary_offset: float = float(band["surface_boundary_offset"])
 	var curve_depth: float = float(band["surface_curve_depth"])
-	var surface_boundary_range: Vector2 = band.get(
-		"surface_boundary_range",
-		Vector2.ZERO
+	var gravity_center: Vector2 = rect.get_center()
+	var surface_tangent_centre: float = (
+		(surface_center - gravity_center).dot(surface_tangent)
+	)
+	var surface_normal_centre: float = (
+		(surface_center - gravity_center).dot(surface_normal)
 	)
 
 	var vertex_offset: int = _mesh_vertices.size()
@@ -3604,11 +3606,14 @@ func _append_precomputed_active_liquid_body_polygon(
 		_mesh_vertices.append(point)
 		_mesh_colors.append(vertex_colors[point_index])
 
-		var tangent_distance: float = (point - surface_center).dot(surface_tangent)
-		var curve_position: float = tangent_distance / surface_radius_x
-		var expected_boundary_offset: float = boundary_offset + _get_liquid_boundary_curve_offset(
-			curve_position,
-			curve_depth
+		var tangent_distance: float = (point - gravity_center).dot(surface_tangent)
+		var curve_position: float = (
+			tangent_distance - surface_tangent_centre
+		) / surface_radius_x
+		var expected_boundary_offset: float = (
+			surface_normal_centre
+			+ _get_liquid_boundary_curve_offset(curve_position, curve_depth)
+			- curve_depth
 		)
 		var point_normal_offset: float = (point - gravity_center).dot(surface_normal)
 		var is_surface_boundary: bool = absf(
