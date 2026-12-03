@@ -2644,8 +2644,8 @@ func _get_gravity_boundary_offset(
 
 
 func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
-	# Internal colour interfaces reuse the vessel floor's curve depth. The
-	# full-capacity top remains the exposed ellipse, not another bowl.
+	# Internal colour interfaces reuse the vessel floor's curve depth.
+	# The exposed top surface is handled separately as a flat gravity plane.
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
 	return _cached_liquid_floor_depth
@@ -3686,6 +3686,74 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	if radius_x <= 4.0 or radius_y <= 0.0 or boundary.size() < 3:
 		return
 
+	# Preserve a complete oval even where the inner bottle wall narrows.
+	# Fit one shared vertical radius to the entire cap instead of clamping
+	# individual samples, which would flatten isolated sections of the ellipse.
+	var full_depth_fits: bool = true
+	for point_index in range(boundary.size()):
+		var t: float = float(point_index) / float(boundary.size() - 1)
+		var normalized_x: float = lerpf(-1.0, 1.0, t)
+		var edge_depth: float = sqrt(maxf(
+			0.0,
+			1.0 - normalized_x * normalized_x
+		))
+		var requested_depth: float = radius_y * edge_depth
+		if requested_depth <= 0.05:
+			continue
+		var boundary_point: Vector2 = boundary[point_index]
+		if (
+			not Geometry2D.is_point_in_polygon(
+				boundary_point - normal * requested_depth,
+				_cached_chamber_polygon
+			)
+			or not Geometry2D.is_point_in_polygon(
+				boundary_point + normal * requested_depth,
+				_cached_chamber_polygon
+			)
+		):
+			full_depth_fits = false
+			break
+
+	if not full_depth_fits:
+		var low_depth: float = 0.0
+		var high_depth: float = radius_y
+		for _iteration in range(7):
+			var candidate_radius: float = (low_depth + high_depth) * 0.5
+			var candidate_fits: bool = true
+			for point_index in range(boundary.size()):
+				var t: float = float(point_index) / float(boundary.size() - 1)
+				var normalized_x: float = lerpf(-1.0, 1.0, t)
+				var edge_depth: float = sqrt(maxf(
+					0.0,
+					1.0 - normalized_x * normalized_x
+				))
+				var candidate_depth: float = candidate_radius * edge_depth
+				if candidate_depth <= 0.05:
+					continue
+				var boundary_point: Vector2 = boundary[point_index]
+				if (
+					not Geometry2D.is_point_in_polygon(
+						boundary_point - normal * candidate_depth,
+						_cached_chamber_polygon
+					)
+					or not Geometry2D.is_point_in_polygon(
+						boundary_point + normal * candidate_depth,
+						_cached_chamber_polygon
+					)
+				):
+					candidate_fits = false
+					break
+			if candidate_fits:
+				low_depth = candidate_radius
+			else:
+				high_depth = candidate_radius
+		radius_y = maxf(0.0, low_depth - 0.05)
+
+	# Keep secondary surface effects in sync with the fitted oval dimensions.
+	band["surface_depth"] = radius_y
+	if radius_y <= 0.0:
+		return
+
 	var liquid_color: Color = band["fill_color"]
 	var surface_color: Color = _liquid_color_with_value_offset(liquid_color, 0.035)
 	var surface_animation_marker: float = 1.0 if pour_effect_enabled else 0.6
@@ -3695,8 +3763,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 
 	# The body interface is the centre row of a complete oval. The two
 	# rounded contours are built on opposite sides of that exact shared row.
-	# This keeps the meniscus and body in separate meshes without reverting
-	# to independently clipped ellipse polygons.
+	# Body and meniscus remain separate meshes with independent buffers.
 	for point_index in range(boundary.size()):
 		var t: float = float(point_index) / float(boundary.size() - 1)
 		var normalized_x: float = lerpf(-1.0, 1.0, t)
@@ -3705,43 +3772,9 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 			1.0 - normalized_x * normalized_x
 		))
 		var boundary_point: Vector2 = boundary[point_index]
-		var requested_depth: float = radius_y * edge_depth
-
-		var safe_rear_depth: float = requested_depth
-		var rear_point: Vector2 = boundary_point - normal * safe_rear_depth
-		if (
-			requested_depth > 0.05
-			and not Geometry2D.is_point_in_polygon(rear_point, _cached_chamber_polygon)
-		):
-			var low_depth: float = 0.0
-			var high_depth: float = requested_depth
-			for _iteration in range(6):
-				var middle_depth: float = (low_depth + high_depth) * 0.5
-				var candidate_point: Vector2 = boundary_point - normal * middle_depth
-				if Geometry2D.is_point_in_polygon(candidate_point, _cached_chamber_polygon):
-					low_depth = middle_depth
-				else:
-					high_depth = middle_depth
-			safe_rear_depth = maxf(0.0, low_depth - 0.05)
-			rear_point = boundary_point - normal * safe_rear_depth
-
-		var safe_front_depth: float = requested_depth
-		var front_point: Vector2 = boundary_point + normal * safe_front_depth
-		if (
-			requested_depth > 0.05
-			and not Geometry2D.is_point_in_polygon(front_point, _cached_chamber_polygon)
-		):
-			var low_depth: float = 0.0
-			var high_depth: float = requested_depth
-			for _iteration in range(6):
-				var middle_depth: float = (low_depth + high_depth) * 0.5
-				var candidate_point: Vector2 = boundary_point + normal * middle_depth
-				if Geometry2D.is_point_in_polygon(candidate_point, _cached_chamber_polygon):
-					low_depth = middle_depth
-				else:
-					high_depth = middle_depth
-			safe_front_depth = maxf(0.0, low_depth - 0.05)
-			front_point = boundary_point + normal * safe_front_depth
+		var offset_depth: float = radius_y * edge_depth
+		var rear_point: Vector2 = boundary_point - normal * offset_depth
+		var front_point: Vector2 = boundary_point + normal * offset_depth
 
 		var front_weight: float = 0.5 + 0.5 * edge_depth
 		var rear_color: Color = surface_color.darkened(0.10).lerp(
@@ -3773,8 +3806,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		_mesh_colors.append(front_color)
 		_mesh_uvs.append(Vector2(normalized_x, surface_animation_marker))
 
-	# Explicit quads form both halves of the oval. No concave triangulation or
-	# Geometry2D polygon intersection is used for the surface fill itself.
+	# Explicit quads form both halves of the oval without concave triangulation.
 	for segment_index in range(boundary.size() - 1):
 		var first_rear: int = vertex_offset + segment_index * 3
 		var first_interface: int = first_rear + 1
@@ -4329,7 +4361,12 @@ func _build_cached_liquid_band_base(
 	liquid_color: Color,
 	is_surface: bool
 ) -> Array[Dictionary]:
-	var top_curve_depth: float = _get_liquid_boundary_curve_depth(top_units)
+	# Only internal colour interfaces follow the shallow floor bowl.
+	# The exposed top surface must remain a flat gravity-aligned chord so its
+	# meniscus keeps the same full oval silhouette at every fill level.
+	var top_curve_depth: float = (
+		0.0 if is_surface else _get_liquid_boundary_curve_depth(top_units)
+	)
 	var top_channel_weight: float = _get_pouring_boundary_weight(top_units)
 	var top_wall_clearance: float = _get_pouring_boundary_clearance(top_units)
 	var top_offset: float = _get_cached_boundary_offset(
