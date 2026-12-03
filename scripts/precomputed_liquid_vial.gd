@@ -2083,7 +2083,7 @@ func _get_liquid_boundary_tangent_range(
 		centre.y + normal_distance
 	)
 	if horizontal_bounds.y <= horizontal_bounds.x + 0.5:
-		return frame["boundary_tangent_range"]
+		return Vector2.ZERO
 	return Vector2(
 		horizontal_bounds.x - centre.x,
 		horizontal_bounds.y - centre.x
