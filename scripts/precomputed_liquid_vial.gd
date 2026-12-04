@@ -18,6 +18,8 @@ const LIQUID_BAND_STRIPS := 18
 
 const LIQUID_SURFACE_COLUMNS := 64
 
+const LIQUID_WALL_INSET_PIXELS := 4.5
+
 # Total distance from the authored SVG floor contour; side-wall clearance
 # remains independently controlled by LIQUID_GLASS_CLEARANCE_PIXELS.
 const LIQUID_FOOT_GLASS_INSET_PIXELS := 8.0
