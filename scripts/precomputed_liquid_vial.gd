@@ -18,9 +18,9 @@ const LIQUID_BAND_STRIPS := 18
 
 const LIQUID_SURFACE_COLUMNS := 64
 
-const LIQUID_WALL_INSET_PIXELS := 4.5
-
-const LIQUID_FLOOR_INSET_PIXELS := 5.0
+# Total distance from the authored SVG floor contour; side-wall clearance
+# remains independently controlled by LIQUID_GLASS_CLEARANCE_PIXELS.
+const LIQUID_FOOT_GLASS_INSET_PIXELS := 8.0
 
 const LIQUID_BAND_OVERLAP_PIXELS := 1.2
 
@@ -231,6 +231,8 @@ var _liquid_geometry_dirty: bool = true
 var _cached_chamber_polygon := PackedVector2Array()
 
 var _cached_pour_wall_profile := PackedVector2Array()
+
+var _cached_liquid_bottom_y: float = 0.0
 
 var _cached_liquid_floor_depth: float = 0.0
 
@@ -778,6 +780,33 @@ func _get_bottle_floor_curve_point(t: float) -> Vector2:
 		BOTTLE_FLOOR_BEZIER_SEGMENT,
 		clampf(t, 0.0, 1.0)
 	)
+
+
+
+func _get_bottle_floor_curve_tangent(t: float) -> Vector2:
+	var clamped_t: float = clampf(t, 0.0, 1.0)
+	var inverse_t: float = 1.0 - clamped_t
+	var p0: Vector2 = BOTTLE_FLOOR_BEZIER_SEGMENT[0]
+	var p1: Vector2 = BOTTLE_FLOOR_BEZIER_SEGMENT[1]
+	var p2: Vector2 = BOTTLE_FLOOR_BEZIER_SEGMENT[2]
+	var p3: Vector2 = BOTTLE_FLOOR_BEZIER_SEGMENT[3]
+	return (
+		(p1 - p0) * (3.0 * inverse_t * inverse_t)
+		+ (p2 - p1) * (6.0 * inverse_t * clamped_t)
+		+ (p3 - p2) * (3.0 * clamped_t * clamped_t)
+	)
+
+
+
+func _get_bottle_floor_curve_inset_point(t: float, inset_pixels: float) -> Vector2:
+	var floor_point: Vector2 = _get_bottle_floor_curve_point(t)
+	var tangent: Vector2 = _get_bottle_floor_curve_tangent(t)
+	if tangent.length_squared() <= 0.000001:
+		return floor_point
+	# The authored floor runs left-to-right. This perpendicular points into
+	# the vessel, so the inset follows the actual glass-floor curvature.
+	var inward_normal := Vector2(tangent.y, -tangent.x).normalized()
+	return floor_point + inward_normal * maxf(0.0, inset_pixels)
 
 
 
@@ -1941,6 +1970,66 @@ func _same_liquid_colour(first: Color, second: Color) -> bool:
 
 
 
+func _build_liquid_foot_inset_clip_polygon(rect: Rect2) -> PackedVector2Array:
+	var clip_polygon := PackedVector2Array()
+	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
+	var horizontal_scale: float = rect.size.x / BOTTLE_PROFILE_ART_WIDTH
+	var vertical_scale: float = rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
+	var left_floor_art: Vector2 = _get_bottle_floor_curve_inset_point(
+		0.0,
+		LIQUID_FOOT_GLASS_INSET_PIXELS
+	)
+	var right_floor_art: Vector2 = _get_bottle_floor_curve_inset_point(
+		1.0,
+		LIQUID_FOOT_GLASS_INSET_PIXELS
+	)
+	var left_floor_point := Vector2(
+		rect.position.x + left_floor_art.x * horizontal_scale,
+		rect.position.y + left_floor_art.y * vertical_scale
+	)
+	var right_floor_point := Vector2(
+		rect.position.x + right_floor_art.x * horizontal_scale,
+		rect.position.y + right_floor_art.y * vertical_scale
+	)
+	var left_tangent_art: Vector2 = _get_bottle_floor_curve_tangent(0.0)
+	var right_tangent_art: Vector2 = _get_bottle_floor_curve_tangent(1.0)
+	var left_tangent := Vector2(
+		left_tangent_art.x * horizontal_scale,
+		left_tangent_art.y * vertical_scale
+	).normalized()
+	var right_tangent := Vector2(
+		right_tangent_art.x * horizontal_scale,
+		right_tangent_art.y * vertical_scale
+	).normalized()
+	var left_extension: Vector2 = left_floor_point - left_tangent * margin
+	var right_extension: Vector2 = right_floor_point + right_tangent * margin
+
+	# This keeps the area above the offset floor. Tangent extensions let the
+	# new floor meet the existing side-wall inset without a flat-bottom cutoff.
+	clip_polygon.append(Vector2(
+		rect.position.x - margin,
+		rect.position.y - margin
+	))
+	clip_polygon.append(Vector2(
+		rect.end.x + margin,
+		rect.position.y - margin
+	))
+	clip_polygon.append(right_extension)
+	for sample_index in range(LIQUID_FLOOR_SAMPLES, -1, -1):
+		var floor_t: float = float(sample_index) / float(LIQUID_FLOOR_SAMPLES)
+		var floor_point: Vector2 = _get_bottle_floor_curve_inset_point(
+			floor_t,
+			LIQUID_FOOT_GLASS_INSET_PIXELS
+		)
+		clip_polygon.append(Vector2(
+			rect.position.x + floor_point.x * horizontal_scale,
+			rect.position.y + floor_point.y * vertical_scale
+		))
+	clip_polygon.append(left_extension)
+	return _sanitize_liquid_polygon(clip_polygon)
+
+
+
 func _build_liquid_chamber_polygon(
 	rect: Rect2,
 	top_ratio: float = BOTTLE_BODY_TOP_RATIO
@@ -1952,15 +2041,24 @@ func _build_liquid_chamber_polygon(
 	# The coordinated layer partition, not a neck mask, controls colour placement.
 	var top_y: float = rect.position.y + rect.size.y * top_ratio
 	var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
-	var deepest_floor_y: float = BOTTLE_PROFILE_BOTTOM_Y
+	var inset_floor_start: Vector2 = _get_bottle_floor_curve_inset_point(
+		0.0,
+		LIQUID_FOOT_GLASS_INSET_PIXELS
+	)
+	var deepest_floor_y: float = inset_floor_start.y
 	for sample_index in range(LIQUID_FLOOR_SAMPLES + 1):
 		var floor_t: float = float(sample_index) / float(LIQUID_FLOOR_SAMPLES)
-		deepest_floor_y = maxf(
-			deepest_floor_y,
-			_get_bottle_floor_curve_point(floor_t).y
+		var inset_floor_point: Vector2 = _get_bottle_floor_curve_inset_point(
+			floor_t,
+			LIQUID_FOOT_GLASS_INSET_PIXELS
 		)
+		deepest_floor_y = maxf(deepest_floor_y, inset_floor_point.y)
+	_cached_liquid_bottom_y = (
+		rect.position.y
+		+ inset_floor_start.y * rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
+	)
 	_cached_liquid_floor_depth = (
-		(deepest_floor_y - BOTTLE_PROFILE_BOTTOM_Y)
+		(deepest_floor_y - inset_floor_start.y)
 		* rect.size.y
 		/ BOTTLE_PROFILE_ART_HEIGHT
 	)
@@ -2016,6 +2114,28 @@ func _build_liquid_chamber_polygon(
 	if safe_polygon.is_empty():
 		push_warning("Vial renderer: unable to build the inset liquid-safe chamber.")
 		return PackedVector2Array()
+
+	var foot_clip_polygon: PackedVector2Array = _build_liquid_foot_inset_clip_polygon(rect)
+	if foot_clip_polygon.size() >= 4:
+		var foot_clipped_polygons: Array = Geometry2D.intersect_polygons(
+			safe_polygon,
+			foot_clip_polygon
+		)
+		var foot_safe_polygon := PackedVector2Array()
+		var foot_greatest_area: float = 0.0
+		for foot_value in foot_clipped_polygons:
+			var foot_candidate: PackedVector2Array = _sanitize_liquid_polygon(foot_value)
+			if foot_candidate.size() < 8:
+				continue
+			var foot_candidate_area: float = _polygon_area(foot_candidate)
+			if foot_candidate_area > foot_greatest_area:
+				foot_greatest_area = foot_candidate_area
+				foot_safe_polygon = foot_candidate
+		if not foot_safe_polygon.is_empty():
+			return foot_safe_polygon
+		push_warning("Vial renderer: bottom-foot inset clipping failed; retaining the wall-inset chamber.")
+	else:
+		push_warning("Vial renderer: bottom-foot inset boundary could not be built; retaining the wall-inset chamber.")
 	return safe_polygon
 
 
@@ -2416,7 +2536,7 @@ func _get_reference_liquid_area(
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var tangent_span: float = float(frame["tangent_span"])
-	var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
+	var bottom_y: float = _cached_liquid_bottom_y
 	var top_y: float = rect.position.y + rect.size.y * _window_top_ratio
 	var effective_bottom_y: float = bottom_y + _cached_liquid_floor_depth
 	var reference_y: float = effective_bottom_y - (
@@ -4262,7 +4382,7 @@ func _get_cached_gravity_boundary_offset(
 	)
 
 	if absf(_tilt) < 0.0005:
-		var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
+		var bottom_y: float = _cached_liquid_bottom_y
 		var top_y: float = rect.position.y + rect.size.y * _window_top_ratio
 		var effective_bottom_y: float = bottom_y + _cached_liquid_floor_depth
 		var reference_y: float = effective_bottom_y - (
