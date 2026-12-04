@@ -2632,11 +2632,10 @@ func _get_gravity_boundary_offset(
 	pour_channel_weight: float = 0.0,
 	pour_wall_clearance: float = 0.0
 ) -> float:
-	var is_moving_top_surface: bool = (
+	var is_exposed_top_surface: bool = (
 		absf(fill_units - _liquid_level) <= 0.001
-		and absf(fill_units - roundf(fill_units)) > 0.0001
 	)
-	if not is_moving_top_surface or absf(_tilt) < 0.0005:
+	if not is_exposed_top_surface or absf(_tilt) < 0.0005:
 		return _get_cached_gravity_boundary_offset(
 			rect,
 			chamber_polygon,
@@ -2732,6 +2731,13 @@ func _get_gravity_boundary_offset(
 					candidate,
 					candidate_area
 				)
+				_store_resolved_flat_surface_tangent_range(
+					chamber_polygon,
+					frame,
+					fill_units,
+					candidate,
+					curve_depth
+				)
 				return candidate
 
 			var correction_sample: Dictionary = _get_opposite_surface_solver_sample(
@@ -2764,6 +2770,13 @@ func _get_gravity_boundary_offset(
 						corrected_candidate,
 						corrected_area
 					)
+					_store_resolved_flat_surface_tangent_range(
+						chamber_polygon,
+						frame,
+						fill_units,
+						corrected_candidate,
+						curve_depth
+					)
 					return corrected_candidate
 
 	var solved: Dictionary = _solve_active_surface_boundary_binary(
@@ -2775,6 +2788,13 @@ func _get_gravity_boundary_offset(
 		pour_channel_weight,
 		pour_wall_clearance,
 		boundary_tangent_range
+	)
+	_store_resolved_flat_surface_tangent_range(
+		chamber_polygon,
+		frame,
+		fill_units,
+		float(solved["offset"]),
+		curve_depth
 	)
 	_store_active_surface_solver_samples(
 		float(solved["low_offset"]),
@@ -2843,6 +2863,30 @@ func _get_or_build_liquid_boundary_tangent_range(
 	)
 	_store_liquid_boundary_tangent_range(frame, fill_units, range)
 	return range
+
+
+func _store_resolved_flat_surface_tangent_range(
+	chamber_polygon: PackedVector2Array,
+	frame: Dictionary,
+	fill_units: float,
+	boundary_offset: float,
+	curve_depth: float
+) -> void:
+	if curve_depth > 0.001:
+		return
+
+	var centre: Vector2 = frame["centre"]
+	var tangent: Vector2 = frame["tangent"]
+	var normal: Vector2 = frame["normal"]
+	var resolved_range: Vector2 = _get_liquid_boundary_tangent_range(
+		chamber_polygon,
+		centre,
+		tangent,
+		normal,
+		boundary_offset,
+		float(frame["tangent_span"]) * 0.65
+	)
+	_store_liquid_boundary_tangent_range(frame, fill_units, resolved_range)
 
 
 func _get_liquid_boundary_offset_estimate(
@@ -2981,8 +3025,15 @@ func _get_cached_boundary_offset(
 	# Integer interfaces do not move while a colour above them drains.
 	# Reuse their gravity solution until the bottle crosses a tilt bucket.
 	var is_integer_boundary: bool = absf(fill_units - roundf(fill_units)) <= 0.0001
+	var is_exposed_surface_boundary: bool = (
+		absf(fill_units - _liquid_level) <= 0.001
+	)
+	var use_persistent_cache: bool = (
+		is_integer_boundary
+		and not is_exposed_surface_boundary
+	)
 	var persistent_key: String = "%s|%0.2f" % [local_key, curve_depth]
-	if is_integer_boundary and _integer_boundary_offset_cache.has(persistent_key):
+	if use_persistent_cache and _integer_boundary_offset_cache.has(persistent_key):
 		var cached_offset: float = float(_integer_boundary_offset_cache[persistent_key])
 		offset_cache[local_key] = cached_offset
 		return cached_offset
@@ -2995,7 +3046,7 @@ func _get_cached_boundary_offset(
 		curve_depth,
 		offset_cache
 	)
-	if is_integer_boundary:
+	if use_persistent_cache:
 		_integer_boundary_offset_cache[persistent_key] = boundary_offset
 	return boundary_offset
 
