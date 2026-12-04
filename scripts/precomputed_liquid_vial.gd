@@ -4028,13 +4028,17 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		# sin(angle) >= 0 is the visible front half. Only that edge receives
 		# the shared U-profile; the rear stays a true oval, rigidly translated
 		# to the same endpoints instead of being bent into a Pringle shape.
-		var profile_offset: float = rear_translation
+		var surface_normal_offset: float = (
+			sin(angle) * radius_y + rear_translation
+		)
 		if sin(angle) >= 0.0:
-			profile_offset = front_profile_offset
+			# The visible front edge is the shared U-profile itself. Do not add
+			# the ellipse's vertical arc on top of that contour.
+			surface_normal_offset = front_profile_offset
 		surface_polygon.append(
 			centre
 			+ tangent * (normalized_x * radius_x)
-			+ normal * (sin(angle) * radius_y + profile_offset)
+			+ normal * surface_normal_offset
 		)
 
 	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
@@ -4104,10 +4108,7 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		front_edge.append(
 			centre
 			+ tangent * (front_normalized_x * radius_x)
-			+ normal * (
-				sin(front_angle) * radius_y
-				+ front_profile_offset
-			)
+			+ normal * front_profile_offset
 		)
 
 	var liquid_alpha: float = float(band["liquid_alpha"])
