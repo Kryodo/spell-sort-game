@@ -2657,6 +2657,7 @@ func _get_gravity_boundary_offset(
 		curve_depth
 	)
 	var centre: Vector2 = frame["centre"]
+	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var estimated_offset: float = _get_liquid_boundary_offset_estimate(
 		rect,
@@ -2669,7 +2670,7 @@ func _get_gravity_boundary_offset(
 		boundary_tangent_range = _get_liquid_boundary_tangent_range(
 			chamber_polygon,
 			centre,
-			frame["tangent"],
+			tangent,
 			normal,
 			estimated_offset,
 			float(frame["tangent_span"]) * 0.65
@@ -2814,10 +2815,9 @@ func _get_liquid_boundary_offset_estimate(
 	)
 	var reference_y: float = lerpf(effective_bottom_y, top_y, fill_fraction)
 	var reference_point := Vector2(rect.get_center().x, reference_y)
-	return (
-		(reference_point - frame["centre"]).dot(frame["normal"])
-		- curve_depth
-	)
+	var frame_centre: Vector2 = frame["centre"]
+	var frame_normal: Vector2 = frame["normal"]
+	return (reference_point - frame_centre).dot(frame_normal) - curve_depth
 
 
 func _get_liquid_boundary_tangent_range(
@@ -4556,6 +4556,7 @@ func _get_cached_gravity_boundary_offset(
 	pour_wall_clearance: float = 0.0
 ) -> float:
 	var centre: Vector2 = frame["centre"]
+	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 
@@ -4601,7 +4602,7 @@ func _get_cached_gravity_boundary_offset(
 		boundary_tangent_range = _get_liquid_boundary_tangent_range(
 			chamber_polygon,
 			centre,
-			frame["tangent"],
+			tangent,
 			normal,
 			estimated_offset,
 			float(frame["tangent_span"]) * 0.65
