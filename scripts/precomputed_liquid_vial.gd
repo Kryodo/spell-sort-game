@@ -3853,8 +3853,8 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		surface_color, surface_animation_marker, true
 	)
 
+	var liquid_alpha: float = float(band["liquid_alpha"])
 	if ENABLE_SURFACE_EDGE_RIBBONS:
-		var liquid_alpha: float = float(band["liquid_alpha"])
 		var rear_ribbon_color: Color = liquid_color.darkened(0.30)
 		rear_ribbon_color.a = 0.42 * liquid_alpha
 		_append_precomputed_surface_ribbon(
