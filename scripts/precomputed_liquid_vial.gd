@@ -4742,12 +4742,14 @@ func _build_cached_liquid_band_base(
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
 	var tangent: Vector2 = frame["tangent"]
-	var tangent_range: Vector2 = _get_surface_tangent_range(
-		chamber_polygon,
-		frame,
-		top_offset,
-		top_curve_depth
-	)
+	var tangent_range: Vector2 = top_boundary_tangent_range
+	if tangent_range.y - tangent_range.x <= 1.0:
+		tangent_range = _get_surface_tangent_range(
+			chamber_polygon,
+			frame,
+			top_offset,
+			top_curve_depth
+		)
 	var surface_radius_x: float = maxf(
 		0.0,
 		(tangent_range.y - tangent_range.x) * 0.5
