@@ -943,12 +943,12 @@ func _get_cached_bottom_contour_profile(rect: Rect2) -> Dictionary:
 	var lower_wall_segment: Array = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4]
 	var left_outer_x: float = float(lower_wall_segment[0].x)
 	var right_outer_x: float = BOTTLE_PROFILE_ART_WIDTH - left_outer_x
-	var left_floor_join_x: float = float(lower_wall_segment[3].x)
-	var right_floor_join_x: float = BOTTLE_PROFILE_ART_WIDTH - left_floor_join_x
 	var horizontal_scale: float = rect.size.x / BOTTLE_PROFILE_ART_WIDTH
 	var vertical_scale: float = rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
 	var inset_points := PackedVector2Array()
 
+	# One constant authored-space inset preserves the exact lower-contour
+	# curvature while keeping the approved glass/reflection clearance.
 	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
 		var normalized_x: float = (
 			float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
@@ -960,33 +960,9 @@ func _get_cached_bottom_contour_profile(rect: Rect2) -> Dictionary:
 			source_tangent.y,
 			-source_tangent.x
 		).normalized()
-
-		var inset_pixels: float = LIQUID_FOOT_GLASS_INSET_PIXELS
-		if source_x <= left_floor_join_x:
-			var left_progress: float = clampf(
-				(source_x - left_outer_x) / maxf(1.0, left_floor_join_x - left_outer_x),
-				0.0,
-				1.0
-			)
-			inset_pixels = lerpf(
-				LIQUID_GLASS_CLEARANCE_PIXELS,
-				LIQUID_FOOT_GLASS_INSET_PIXELS,
-				smoothstep(0.0, 1.0, left_progress)
-			)
-		elif source_x >= right_floor_join_x:
-			var right_progress: float = clampf(
-				(right_outer_x - source_x) / maxf(1.0, right_outer_x - right_floor_join_x),
-				0.0,
-				1.0
-			)
-			inset_pixels = lerpf(
-				LIQUID_GLASS_CLEARANCE_PIXELS,
-				LIQUID_FOOT_GLASS_INSET_PIXELS,
-				smoothstep(0.0, 1.0, right_progress)
-			)
-
 		var inset_source_point: Vector2 = (
-			source_point + source_inward_normal * inset_pixels
+			source_point
+			+ source_inward_normal * LIQUID_FOOT_GLASS_INSET_PIXELS
 		)
 		inset_points.append(Vector2(
 			rect.position.x + inset_source_point.x * horizontal_scale,
@@ -2994,8 +2970,8 @@ func _get_gravity_boundary_offset(
 
 
 func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
-	# Internal colour interfaces reuse the vessel floor's curve depth. The
-	# full-capacity top remains the exposed ellipse, not another bowl.
+	# Preserve the existing exposed-surface curvature. Internal colour
+	# interfaces use the separate full-contour depth below.
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
 	return _cached_liquid_floor_depth
@@ -3012,8 +2988,8 @@ func _get_liquid_boundary_curve_offset(
 	normalized_distance: float,
 	curve_depth: float
 ) -> float:
-	# Match the chamber floor's half-sine bowl: zero at both walls, deepest
-	# at the centre. Adjacent colours use this exact same boundary profile.
+	# Retained for the gravity-area solver and the exposed-surface path.
+	# Rendered internal separators use the cached authored bottle contour.
 	var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
 	return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
 
