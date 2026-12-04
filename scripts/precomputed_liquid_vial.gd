@@ -2675,6 +2675,7 @@ func _get_gravity_boundary_offset(
 			estimated_offset,
 			float(frame["tangent_span"]) * 0.65
 		)
+	_store_liquid_boundary_tangent_range(frame, fill_units, boundary_tangent_range)
 	if not _active_surface_solver_context_matches(
 		rect,
 		curve_depth,
@@ -2796,6 +2797,28 @@ func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
 		return 0.0
 	return _cached_liquid_floor_depth
 
+
+
+func _store_liquid_boundary_tangent_range(
+	frame: Dictionary,
+	fill_units: float,
+	boundary_tangent_range: Vector2
+) -> void:
+	var range_cache: Dictionary = frame.get("boundary_tangent_ranges", {})
+	var key: String = "%0.4f" % fill_units
+	range_cache[key] = boundary_tangent_range
+	frame["boundary_tangent_ranges"] = range_cache
+
+
+func _get_cached_liquid_boundary_tangent_range(
+	frame: Dictionary,
+	fill_units: float
+) -> Vector2:
+	var range_cache: Dictionary = frame.get("boundary_tangent_ranges", {})
+	var key: String = "%0.4f" % fill_units
+	if range_cache.has(key):
+		return range_cache[key]
+	return Vector2.ZERO
 
 
 func _get_liquid_boundary_offset_estimate(
@@ -4607,6 +4630,7 @@ func _get_cached_gravity_boundary_offset(
 			estimated_offset,
 			float(frame["tangent_span"]) * 0.65
 		)
+	_store_liquid_boundary_tangent_range(frame, fill_units, boundary_tangent_range)
 	for _iteration in range(LIQUID_GRAVITY_SOLVE_STEPS):
 		var middle: float = (low + high) * 0.5
 		var half_plane := _build_gravity_half_plane(
@@ -4685,6 +4709,9 @@ func _build_cached_liquid_band_base(
 		top_curve_depth,
 		top_offset_cache
 	)
+	var top_boundary_tangent_range: Vector2 = (
+		_get_cached_liquid_boundary_tangent_range(frame, top_units)
+	)
 	var top_half_plane := _build_gravity_half_plane(
 		rect,
 		frame,
@@ -4692,7 +4719,8 @@ func _build_cached_liquid_band_base(
 		true,
 		top_curve_depth,
 		top_channel_weight,
-		top_wall_clearance
+		top_wall_clearance,
+		top_boundary_tangent_range
 	)
 	var clipped_polygons: Array = Geometry2D.intersect_polygons(
 		chamber_polygon,
@@ -4711,6 +4739,9 @@ func _build_cached_liquid_band_base(
 			bottom_curve_depth,
 			bottom_offset_cache
 		)
+		var bottom_boundary_tangent_range: Vector2 = (
+			_get_cached_liquid_boundary_tangent_range(frame, bottom_units)
+		)
 		var bottom_half_plane := _build_gravity_half_plane(
 			rect,
 			frame,
@@ -4718,7 +4749,8 @@ func _build_cached_liquid_band_base(
 			false,
 			bottom_curve_depth,
 			bottom_channel_weight,
-			bottom_wall_clearance
+			bottom_wall_clearance,
+			bottom_boundary_tangent_range
 		)
 		var band_polygons: Array = []
 		for current_polygon in clipped_polygons:
