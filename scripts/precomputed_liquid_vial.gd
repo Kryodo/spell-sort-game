@@ -200,7 +200,6 @@ const LIQUID_GEOMETRY_CACHE_TILT_BUCKET_RADIANS := 0.035
 # The outlet point stays inside the foreground half of the mouth aperture.
 # The stream is layered above the glass artwork and below the foreground lip.
 
-const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 
 # The SVG is the sole source of glass highlights. This experiment draws no
 # inherited glass-reflection strokes over the new artwork.
@@ -3068,7 +3067,6 @@ func _get_surface_tangent_range(
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
 	boundary_offset: float,
-	curve_depth: float,
 	boundary_tangent_range: Vector2 = Vector2.ZERO
 ) -> Vector2:
 	# The exposed meniscus uses the same exact wall contacts that defined its
@@ -4785,7 +4783,6 @@ func _build_cached_liquid_band_base(
 		chamber_polygon,
 		frame,
 		top_offset,
-		top_curve_depth,
 		top_boundary_tangent_range
 	)
 	var surface_radius_x: float = maxf(
