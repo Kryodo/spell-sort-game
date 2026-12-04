@@ -10,9 +10,9 @@ const CompletionCorkLayerScript = preload("res://scripts/precomputed_vial_comple
 
 const CAPACITY := 4
 
-const LIQUID_BOTTOM_RATIO := 0.938
+const LIQUID_BOTTOM_RATIO := 1.0
 
-const LIQUID_TOP_RATIO := 0.31
+const LIQUID_TOP_RATIO := 0.22
 
 const LIQUID_BAND_STRIPS := 18
 
@@ -87,14 +87,39 @@ const DEFAULT_VIAL_ART: Texture2D = preload("res://assets/environments/SpellSort
 
 const BASE_REFRACTION_ART: Texture2D = preload("res://assets/environments/SpellSort_LabBottle_BaseRefraction.svg")
 
-# The SVG uses the same 160x365 aspect as the working renderer's original art.
-# Its hand-authored profile below replaces texture-alpha chamber detection.
+# The 160x365 glass SVG path is the authoritative vessel silhouette.
+# The left wall is stored as its authored cubic Bezier segments; the right
+# wall is mirrored around the SVG centreline, and the floor has its own curve.
+const BOTTLE_PROFILE_ART_WIDTH := 160.0
 
-const BOTTLE_BODY_WIDTH_RATIO := 0.70
+const BOTTLE_PROFILE_ART_HEIGHT := 365.0
 
-const BOTTLE_BODY_TOP_RATIO := 0.055
+const BOTTLE_PROFILE_CENTRE_X := 80.0
 
-const BOTTLE_BODY_HEIGHT_RATIO := 0.89
+const BOTTLE_PROFILE_TOP_Y := 20.0
+
+const BOTTLE_PROFILE_BOTTOM_Y := 344.0
+
+const BOTTLE_LEFT_WALL_BEZIER_SEGMENTS := [
+	[Vector2(59.0, 20.0), Vector2(59.0, 32.0), Vector2(58.0, 47.0), Vector2(58.0, 56.0)],
+	[Vector2(58.0, 56.0), Vector2(58.0, 65.0), Vector2(55.0, 71.0), Vector2(48.0, 78.0)],
+	[Vector2(48.0, 78.0), Vector2(37.0, 87.0), Vector2(27.0, 97.0), Vector2(27.0, 113.0)],
+	[Vector2(27.0, 113.0), Vector2(25.0, 146.0), Vector2(25.0, 280.0), Vector2(28.0, 306.0)],
+	[Vector2(28.0, 306.0), Vector2(30.0, 327.0), Vector2(40.0, 339.0), Vector2(56.0, 344.0)]
+]
+
+const BOTTLE_FLOOR_BEZIER_SEGMENT := [
+	Vector2(56.0, 344.0),
+	Vector2(68.0, 348.0),
+	Vector2(92.0, 348.0),
+	Vector2(104.0, 344.0)
+]
+
+const BOTTLE_BODY_TOP_RATIO := BOTTLE_PROFILE_TOP_Y / BOTTLE_PROFILE_ART_HEIGHT
+
+const BOTTLE_BODY_HEIGHT_RATIO := (
+	BOTTLE_PROFILE_BOTTOM_Y - BOTTLE_PROFILE_TOP_Y
+) / BOTTLE_PROFILE_ART_HEIGHT
 
 # Keep the animated meniscus separate from the static shaded liquid body.
 
@@ -124,7 +149,7 @@ const LIQUID_SURFACE_SAMPLES := 48
 
 const LIQUID_SIDE_SAMPLES := 32
 
-const LIQUID_GLASS_CLEARANCE_PIXELS := 6.2
+const LIQUID_GLASS_CLEARANCE_PIXELS := 4.0
 
 const LIQUID_LAYER_REVEAL_MIN_AMOUNT := 0.04
 
@@ -139,8 +164,6 @@ const LIQUID_BOUNDARY_SAMPLES := 96
 const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 
 const LIQUID_FLOOR_SAMPLES := 32
-
-const LIQUID_FLOOR_DEPTH_RATIO := 0.021
 
 # Optional experimental outlet-boundary taper (reference only).
 # It nudges internal colour interfaces toward the lower inner wall near the
@@ -175,6 +198,8 @@ const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 var vial_art: Texture2D = DEFAULT_VIAL_ART
 
 var _window_profile := PackedVector3Array()
+
+var _profile_points_cache: Array[Vector2] = []
 
 var _window_top_ratio: float = 0.28
 
@@ -712,62 +737,91 @@ func _should_redraw_liquid_each_frame() -> bool:
 
 
 
+func _evaluate_bottle_profile_bezier(segment: Array, t: float) -> Vector2:
+	var p0: Vector2 = segment[0]
+	var p1: Vector2 = segment[1]
+	var p2: Vector2 = segment[2]
+	var p3: Vector2 = segment[3]
+	var inverse_t: float = 1.0 - t
+	return (
+		p0 * (inverse_t * inverse_t * inverse_t)
+		+ p1 * (3.0 * inverse_t * inverse_t * t)
+		+ p2 * (3.0 * inverse_t * t * t)
+		+ p3 * (t * t * t)
+	)
+
+
+
+func _get_bottle_left_wall_point_at_y(source_y: float) -> Vector2:
+	# Each SVG segment is monotonic in Y, so a short bisection finds its exact
+	# point at the requested scanline without approximating the shoulder.
+	for segment_value in BOTTLE_LEFT_WALL_BEZIER_SEGMENTS:
+		var segment: Array = segment_value
+		var segment_end: Vector2 = segment[3]
+		if source_y <= segment_end.y:
+			var low_t: float = 0.0
+			var high_t: float = 1.0
+			for _iteration in range(16):
+				var mid_t: float = (low_t + high_t) * 0.5
+				var sample: Vector2 = _evaluate_bottle_profile_bezier(segment, mid_t)
+				if sample.y < source_y:
+					low_t = mid_t
+				else:
+					high_t = mid_t
+			return _evaluate_bottle_profile_bezier(segment, (low_t + high_t) * 0.5)
+	return Vector2(56.0, BOTTLE_PROFILE_BOTTOM_Y)
+
+
+
+func _get_bottle_floor_curve_point(t: float) -> Vector2:
+	return _evaluate_bottle_profile_bezier(
+		BOTTLE_FLOOR_BEZIER_SEGMENT,
+		clampf(t, 0.0, 1.0)
+	)
+
+
+
 func _profile_points() -> Array[Vector2]:
-	# Sample the actual outer glass contour in SpellSort_LabBottle_Glass.svg.
-	# The liquid chamber is inset from this path separately, leaving a clear
-	# glass rim instead of using an approximate shoulder that widens too early.
-	return [
-		Vector2(0.000, 0.1875),
-		Vector2(0.037, 0.1896),
-		Vector2(0.062, 0.1923),
-		Vector2(0.083, 0.1947),
-		Vector2(0.111, 0.1964),
-		Vector2(0.123, 0.1984),
-		Vector2(0.138, 0.2080),
-		Vector2(0.154, 0.2282),
-		Vector2(0.169, 0.2607),
-		Vector2(0.178, 0.2857),
-		Vector2(0.191, 0.3277),
-		Vector2(0.206, 0.3737),
-		Vector2(0.222, 0.4108),
-		Vector2(0.237, 0.4386),
-		Vector2(0.262, 0.4652),
-		Vector2(0.286, 0.4732),
-		Vector2(0.338, 0.4791),
-		Vector2(0.388, 0.4821),
-		Vector2(0.492, 0.4852),
-		Vector2(0.615, 0.4852),
-		Vector2(0.738, 0.4813),
-		Vector2(0.800, 0.4770),
-		Vector2(0.846, 0.4716),
-		Vector2(0.880, 0.4643),
-		Vector2(0.908, 0.4512),
-		Vector2(0.945, 0.4098),
-		Vector2(0.969, 0.3544),
-		Vector2(0.982, 0.3098),
-		Vector2(0.997, 0.2143),
-		Vector2(1.000, 0.2143)
-	]
+	if _profile_points_cache.size() == PROFILE_SAMPLES:
+		return _profile_points_cache
+
+	var profile: Array[Vector2] = []
+	for sample_index in range(PROFILE_SAMPLES):
+		var t: float = float(sample_index) / float(PROFILE_SAMPLES - 1)
+		var source_y: float = lerpf(
+			BOTTLE_PROFILE_TOP_Y,
+			BOTTLE_PROFILE_BOTTOM_Y,
+			t
+		)
+		var left_point: Vector2 = _get_bottle_left_wall_point_at_y(source_y)
+		var half_width_ratio: float = (
+			BOTTLE_PROFILE_CENTRE_X - left_point.x
+		) / BOTTLE_PROFILE_ART_WIDTH
+		profile.append(Vector2(t, half_width_ratio))
+
+	_profile_points_cache = profile
+	return _profile_points_cache
 
 
 
 func _get_profile_at(y_norm: float) -> Vector2:
 	var profile := _profile_points()
 	var y: float = clampf(y_norm, 0.0, 1.0)
-	for index in range(profile.size() - 1):
-		var first: Vector2 = profile[index]
-		var second: Vector2 = profile[index + 1]
-		if y <= second.x:
-			var span: float = maxf(0.0001, second.x - first.x)
-			return Vector2(
-				y,
-				lerpf(
-					first.y,
-					second.y,
-					clampf((y - first.x) / span, 0.0, 1.0)
-				)
-			)
-	return profile.back()
+	var sample_position: float = y * float(profile.size() - 1)
+	var low_index: int = clampi(
+		floori(sample_position),
+		0,
+		profile.size() - 1
+	)
+	var high_index: int = mini(low_index + 1, profile.size() - 1)
+	return Vector2(
+		y,
+		lerpf(
+			profile[low_index].y,
+			profile[high_index].y,
+			sample_position - float(low_index)
+		)
+	)
 
 
 
@@ -1365,7 +1419,7 @@ func _build_inner_window_profile() -> void:
 		var t: float = float(sample_index) / float(PROFILE_SAMPLES - 1)
 		var profile_point: Vector2 = _get_profile_at(t)
 		var y_ratio: float = BOTTLE_BODY_TOP_RATIO + BOTTLE_BODY_HEIGHT_RATIO * t
-		var half_width_ratio: float = profile_point.y * BOTTLE_BODY_WIDTH_RATIO
+		var half_width_ratio: float = profile_point.y
 		var left_ratio: float = 0.5 - half_width_ratio
 		var right_ratio: float = 0.5 + half_width_ratio
 		var sample := Vector3(y_ratio, left_ratio, right_ratio)
@@ -1898,10 +1952,17 @@ func _build_liquid_chamber_polygon(
 	# The coordinated layer partition, not a neck mask, controls colour placement.
 	var top_y: float = rect.position.y + rect.size.y * top_ratio
 	var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
-	_cached_liquid_floor_depth = clampf(
-		rect.size.y * LIQUID_FLOOR_DEPTH_RATIO,
-		5.0,
-		9.5
+	var deepest_floor_y: float = BOTTLE_PROFILE_BOTTOM_Y
+	for sample_index in range(LIQUID_FLOOR_SAMPLES + 1):
+		var floor_t: float = float(sample_index) / float(LIQUID_FLOOR_SAMPLES)
+		deepest_floor_y = maxf(
+			deepest_floor_y,
+			_get_bottle_floor_curve_point(floor_t).y
+		)
+	_cached_liquid_floor_depth = (
+		(deepest_floor_y - BOTTLE_PROFILE_BOTTOM_Y)
+		* rect.size.y
+		/ BOTTLE_PROFILE_ART_HEIGHT
 	)
 
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES + 1):
@@ -1921,14 +1982,14 @@ func _build_liquid_chamber_polygon(
 	for point in left_wall:
 		polygon.append(point)
 
-	var floor_left_x: float = left_wall[left_wall.size() - 1].x
-	var floor_right_x: float = right_wall[right_wall.size() - 1].x
+	# Continue around the exact authored bottle-floor Bezier instead of
+	# generating an unrelated sine bowl between the wall endpoints.
 	for sample_index in range(1, LIQUID_FLOOR_SAMPLES + 1):
-		var t: float = float(sample_index) / float(LIQUID_FLOOR_SAMPLES)
-		var floor_y: float = bottom_y + sin(PI * t) * _cached_liquid_floor_depth
+		var floor_t: float = float(sample_index) / float(LIQUID_FLOOR_SAMPLES)
+		var floor_point: Vector2 = _get_bottle_floor_curve_point(floor_t)
 		polygon.append(Vector2(
-			lerpf(floor_left_x, floor_right_x, t),
-			floor_y
+			rect.position.x + rect.size.x * floor_point.x / BOTTLE_PROFILE_ART_WIDTH,
+			rect.position.y + rect.size.y * floor_point.y / BOTTLE_PROFILE_ART_HEIGHT
 		))
 
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES - 1, -1, -1):
