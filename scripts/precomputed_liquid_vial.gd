@@ -2669,7 +2669,10 @@ func _get_reference_liquid_area(
 	half_plane.append(boundary[boundary.size() - 1] + normal * vertical_margin * 2.0)
 	half_plane.append(boundary[0] + normal * vertical_margin * 2.0)
 
-	return _polygons_area(Geometry2D.intersect_polygons(chamber_polygon, half_plane))func _get_gravity_boundary_offset(
+	return _polygons_area(Geometry2D.intersect_polygons(chamber_polygon, half_plane))
+
+
+func _get_gravity_boundary_offset(
 	rect: Rect2,
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
@@ -2815,8 +2818,9 @@ func _get_reference_liquid_area(
 
 
 func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
-	# Internal colour interfaces reuse the vessel floor's curve depth. The
-	# full-capacity top remains the exposed ellipse, not another bowl.
+	# Internal colour interfaces use the inset floor Bezier as their shape
+	# reference; its maximum upright sag supplies the shared curve depth.
+	# The full-capacity top remains the exposed ellipse, not another bowl.
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
 	return _cached_liquid_floor_depth
@@ -2940,7 +2944,10 @@ func _get_liquid_floor_profile_curve_offset(
 		floor_profile_deviations[upper_index],
 		interpolation
 	)
-	return deviation_vector.dot(normal) * curve_depth / _cached_liquid_floor_depthfunc _get_cached_boundary_tangent_range(
+	return deviation_vector.dot(normal) * curve_depth / _cached_liquid_floor_depth
+
+
+func _get_cached_boundary_tangent_range(
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
 	fill_units: float,
