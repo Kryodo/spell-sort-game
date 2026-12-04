@@ -2295,7 +2295,8 @@ func _build_gravity_half_plane(
 	keep_below: bool,
 	curve_depth: float,
 	pour_channel_weight: float = 0.0,
-	pour_wall_clearance: float = 0.0
+	pour_wall_clearance: float = 0.0,
+	boundary_tangent_range: Vector2 = Vector2.ZERO
 ) -> PackedVector2Array:
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
@@ -2310,8 +2311,22 @@ func _build_gravity_half_plane(
 			frame,
 			sample_index
 		)
-		var u: float = tangent_distance / tangent_span
-		var curve: float = _get_liquid_boundary_curve_offset(u, curve_depth)
+		var normalized_distance: float = tangent_distance / tangent_span
+		if boundary_tangent_range.y - boundary_tangent_range.x > 1.0:
+			var contact_midpoint: float = (
+				boundary_tangent_range.x + boundary_tangent_range.y
+			) * 0.5
+			var contact_half_span: float = maxf(
+				1.0,
+				(boundary_tangent_range.y - boundary_tangent_range.x) * 0.5
+			)
+			normalized_distance = (
+				tangent_distance - contact_midpoint
+			) / contact_half_span
+		var curve: float = _get_liquid_boundary_curve_offset(
+			normalized_distance,
+			curve_depth
+		)
 		var normal_offset: float = offset + curve
 
 		if (
@@ -2759,6 +2774,79 @@ func _get_liquid_boundary_curve_offset(
 	# at the centre. Adjacent colours use this exact same boundary profile.
 	var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
 	return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
+
+
+
+func _get_cached_upright_boundary_tangent_range(
+	chamber_polygon: PackedVector2Array,
+	frame: Dictionary,
+	fill_units: float,
+	boundary_offset: float
+) -> Vector2:
+	# Stage A is deliberately upright-only. Tilted and exposed surfaces keep
+	# their existing geometry and solver paths unchanged.
+	if absf(_tilt) >= 0.0005 or chamber_polygon.size() < 3:
+		return Vector2.ZERO
+
+	var range_cache: Dictionary = frame.get(
+		"upright_boundary_tangent_ranges",
+		{}
+	)
+	var cache_key: String = "%0.4f|%0.3f" % [
+		fill_units,
+		boundary_offset
+	]
+	if range_cache.has(cache_key):
+		var cached_range: Vector2 = range_cache[cache_key]
+		return cached_range
+
+	var centre: Vector2 = frame["centre"]
+	var tangent: Vector2 = frame["tangent"]
+	var normal: Vector2 = frame["normal"]
+	var first_contact: float = INF
+	var last_contact: float = -INF
+	const CONTACT_EPSILON := 0.001
+
+	# A single polygon-edge pass finds where this exact gravity line meets
+	# the two inner chamber walls. The same range is reused by both colours
+	# sharing this interface.
+	for edge_index in range(chamber_polygon.size()):
+		var first_point: Vector2 = chamber_polygon[edge_index]
+		var second_point: Vector2 = chamber_polygon[
+			(edge_index + 1) % chamber_polygon.size()
+		]
+		var first_projection: float = (
+			(first_point - centre).dot(normal) - boundary_offset
+		)
+		var second_projection: float = (
+			(second_point - centre).dot(normal) - boundary_offset
+		)
+		var first_tangent: float = (first_point - centre).dot(tangent)
+		var second_tangent: float = (second_point - centre).dot(tangent)
+
+		if absf(first_projection) <= CONTACT_EPSILON:
+			first_contact = minf(first_contact, first_tangent)
+			last_contact = maxf(last_contact, first_tangent)
+
+		if first_projection * second_projection < 0.0:
+			var intersection_weight: float = (
+				first_projection / (first_projection - second_projection)
+			)
+			var intersection_tangent: float = lerpf(
+				first_tangent,
+				second_tangent,
+				intersection_weight
+			)
+			first_contact = minf(first_contact, intersection_tangent)
+			last_contact = maxf(last_contact, intersection_tangent)
+
+	var resolved_range := Vector2.ZERO
+	if first_contact != INF and last_contact - first_contact > 1.0:
+		resolved_range = Vector2(first_contact, last_contact)
+
+	range_cache[cache_key] = resolved_range
+	frame["upright_boundary_tangent_ranges"] = range_cache
+	return resolved_range
 
 
 
@@ -4492,6 +4580,20 @@ func _build_cached_liquid_band_base(
 		top_curve_depth,
 		top_offset_cache
 	)
+	var top_boundary_tangent_range := Vector2.ZERO
+	if (
+		not is_surface
+		and absf(_tilt) < 0.0005
+		and top_curve_depth > 0.001
+		and top_channel_weight <= 0.001
+		and top_wall_clearance <= 0.001
+	):
+		top_boundary_tangent_range = _get_cached_upright_boundary_tangent_range(
+			chamber_polygon,
+			frame,
+			top_units,
+			top_offset
+		)
 	var top_half_plane := _build_gravity_half_plane(
 		rect,
 		frame,
@@ -4499,7 +4601,8 @@ func _build_cached_liquid_band_base(
 		true,
 		top_curve_depth,
 		top_channel_weight,
-		top_wall_clearance
+		top_wall_clearance,
+		top_boundary_tangent_range
 	)
 	var clipped_polygons: Array = Geometry2D.intersect_polygons(
 		chamber_polygon,
@@ -4518,6 +4621,19 @@ func _build_cached_liquid_band_base(
 			bottom_curve_depth,
 			bottom_offset_cache
 		)
+		var bottom_boundary_tangent_range := Vector2.ZERO
+		if (
+			absf(_tilt) < 0.0005
+			and bottom_curve_depth > 0.001
+			and bottom_channel_weight <= 0.001
+			and bottom_wall_clearance <= 0.001
+		):
+			bottom_boundary_tangent_range = _get_cached_upright_boundary_tangent_range(
+				bottom_boundary_polygon,
+				frame,
+				bottom_units,
+				bottom_offset
+			)
 		var bottom_half_plane := _build_gravity_half_plane(
 			rect,
 			frame,
@@ -4525,7 +4641,8 @@ func _build_cached_liquid_band_base(
 			false,
 			bottom_curve_depth,
 			bottom_channel_weight,
-			bottom_wall_clearance
+			bottom_wall_clearance,
+			bottom_boundary_tangent_range
 		)
 		var band_polygons: Array = []
 		for current_polygon in clipped_polygons:
