@@ -22,9 +22,9 @@ const LIQUID_WALL_INSET_PIXELS := 4.5
 
 # Total distance from the authored SVG floor contour; side-wall clearance
 # remains independently controlled by LIQUID_GLASS_CLEARANCE_PIXELS.
-# Align the inner liquid stop with the upper edge of the SVG's base
-# reflection so the exposed glass foot reveals the full reflected crescent.
-const LIQUID_FOOT_GLASS_INSET_PIXELS := 10.0
+# Keep the entire front-facing base reflection visibly separate from
+# the liquid, including where the crescent rises along the lower corners.
+const LIQUID_FOOT_GLASS_INSET_PIXELS := 24.0
 
 const LIQUID_BAND_OVERLAP_PIXELS := 1.2
 
