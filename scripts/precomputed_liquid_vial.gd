@@ -2165,9 +2165,20 @@ func _build_liquid_foot_inset_clip_polygon(rect: Rect2) -> PackedVector2Array:
 	if inset_points.size() < 3:
 		return PackedVector2Array()
 
-	# The lower clip follows the complete inset bottle contour: lower-left
-	# transition, central floor and lower-right transition. Its side clearance
-	# eases back to the normal glass gap so the front-base reflection stays clear.
+	var left_tangent: Vector2 = (
+		inset_points[1] - inset_points[0]
+	).normalized()
+	var right_tangent: Vector2 = (
+		inset_points[inset_points.size() - 1]
+		- inset_points[inset_points.size() - 2]
+	).normalized()
+	var left_extension: Vector2 = inset_points[0] - left_tangent * margin
+	var right_extension: Vector2 = (
+		inset_points[inset_points.size() - 1] + right_tangent * margin
+	)
+
+	# Extend along the actual lower-side contour tangents outside the chamber.
+	# The visible clipping edge is the complete inset bottle contour itself.
 	clip_polygon.append(Vector2(
 		rect.position.x - margin,
 		rect.position.y - margin
@@ -2176,8 +2187,10 @@ func _build_liquid_foot_inset_clip_polygon(rect: Rect2) -> PackedVector2Array:
 		rect.end.x + margin,
 		rect.position.y - margin
 	))
+	clip_polygon.append(right_extension)
 	for point_index in range(inset_points.size() - 1, -1, -1):
 		clip_polygon.append(inset_points[point_index])
+	clip_polygon.append(left_extension)
 	return _sanitize_liquid_polygon(clip_polygon)
 
 
