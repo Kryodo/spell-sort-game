@@ -2686,6 +2686,12 @@ func _get_gravity_boundary_offset(
 		absf(fill_units - _liquid_level) <= 0.001
 		and absf(fill_units - roundf(fill_units)) > 0.0001
 	)
+	var use_profile_for_boundary: bool = (
+		use_floor_profile
+		and not is_moving_top_surface
+		and pour_channel_weight <= 0.001
+		and pour_wall_clearance <= 0.001
+	)
 	if not is_moving_top_surface or absf(_tilt) < 0.0005:
 		return _get_cached_gravity_boundary_offset(
 			rect,
@@ -2695,7 +2701,7 @@ func _get_gravity_boundary_offset(
 			curve_depth,
 			pour_channel_weight,
 			pour_wall_clearance,
-			use_floor_profile
+			use_profile_for_boundary
 		)
 
 	_ensure_precomputed_geometry_cache(rect)
@@ -2718,7 +2724,7 @@ func _get_gravity_boundary_offset(
 		chamber_polygon,
 		fill_units,
 		curve_depth,
-		use_floor_profile
+		use_profile_for_boundary
 	)
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
@@ -3035,11 +3041,16 @@ func _get_cached_boundary_offset(
 
 	var pour_channel_weight: float = _get_pouring_boundary_weight(fill_units)
 	var pour_wall_clearance: float = _get_pouring_boundary_clearance(fill_units)
+	var use_profile_for_boundary: bool = (
+		use_floor_profile
+		and pour_channel_weight <= 0.001
+		and pour_wall_clearance <= 0.001
+	)
 	var local_key: String = "%0.4f|%0.3f|%0.3f|%d" % [
 		fill_units,
 		pour_channel_weight,
 		pour_wall_clearance,
-		int(use_floor_profile)
+		int(use_profile_for_boundary)
 	]
 	if offset_cache.has(local_key):
 		return float(offset_cache[local_key])
@@ -3060,7 +3071,7 @@ func _get_cached_boundary_offset(
 		fill_units,
 		curve_depth,
 		offset_cache,
-		use_floor_profile
+		use_profile_for_boundary
 	)
 	if is_integer_boundary:
 		_integer_boundary_offset_cache[persistent_key] = boundary_offset
@@ -4645,6 +4656,11 @@ func _get_cached_gravity_boundary_offset(
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
+	var use_profile_for_boundary: bool = (
+		use_floor_profile
+		and pour_channel_weight <= 0.001
+		and pour_wall_clearance <= 0.001
+	)
 
 	if fill_units <= 0.0:
 		var lowest_projection: float = -INF
@@ -4657,7 +4673,7 @@ func _get_cached_gravity_boundary_offset(
 		chamber_polygon,
 		fill_units,
 		curve_depth,
-		use_floor_profile
+		use_profile_for_boundary
 	)
 
 	if absf(_tilt) < 0.0005:
@@ -4681,7 +4697,7 @@ func _get_cached_gravity_boundary_offset(
 	for _iteration in range(LIQUID_GRAVITY_SOLVE_STEPS):
 		var middle: float = (low + high) * 0.5
 		var boundary_tangent_range := Vector2.ZERO
-		if use_floor_profile:
+		if use_profile_for_boundary:
 			boundary_tangent_range = _get_cached_boundary_tangent_range(
 				chamber_polygon,
 				frame,
@@ -4697,7 +4713,7 @@ func _get_cached_gravity_boundary_offset(
 			pour_channel_weight,
 			pour_wall_clearance,
 			boundary_tangent_range,
-			use_floor_profile
+			use_profile_for_boundary
 		)
 		var area: float = _polygons_area(
 			Geometry2D.intersect_polygons(chamber_polygon, half_plane)
@@ -4722,11 +4738,16 @@ func _get_cached_boundary_offset_base(
 ) -> float:
 	var pour_channel_weight: float = _get_pouring_boundary_weight(fill_units)
 	var pour_wall_clearance: float = _get_pouring_boundary_clearance(fill_units)
+	var use_profile_for_boundary: bool = (
+		use_floor_profile
+		and pour_channel_weight <= 0.001
+		and pour_wall_clearance <= 0.001
+	)
 	var key: String = "%0.4f|%0.3f|%0.3f|%d" % [
 		fill_units,
 		pour_channel_weight,
 		pour_wall_clearance,
-		int(use_floor_profile)
+		int(use_profile_for_boundary)
 	]
 	if offset_cache.has(key):
 		return float(offset_cache[key])
@@ -4738,7 +4759,7 @@ func _get_cached_boundary_offset_base(
 		curve_depth,
 		pour_channel_weight,
 		pour_wall_clearance,
-		use_floor_profile
+		use_profile_for_boundary
 	)
 	offset_cache[key] = offset
 	return offset
