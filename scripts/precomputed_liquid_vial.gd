@@ -2777,19 +2777,19 @@ func _get_liquid_boundary_curve_offset(
 
 
 
-func _get_cached_upright_boundary_tangent_range(
+func _get_cached_boundary_tangent_range(
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
 	fill_units: float,
 	boundary_offset: float
 ) -> Vector2:
-	# Stage A is deliberately upright-only. Tilted and exposed surfaces keep
-	# their existing geometry and solver paths unchanged.
-	if absf(_tilt) >= 0.0005 or chamber_polygon.size() < 3:
+	# Resolve contacts in the active gravity frame. The exposed top surface
+	# remains on its separate surface-range path.
+	if chamber_polygon.size() < 3:
 		return Vector2.ZERO
 
 	var range_cache: Dictionary = frame.get(
-		"upright_boundary_tangent_ranges",
+		"boundary_tangent_ranges",
 		{}
 	)
 	var cache_key: String = "%0.4f|%0.3f" % [
@@ -2845,7 +2845,7 @@ func _get_cached_upright_boundary_tangent_range(
 		resolved_range = Vector2(first_contact, last_contact)
 
 	range_cache[cache_key] = resolved_range
-	frame["upright_boundary_tangent_ranges"] = range_cache
+	frame["boundary_tangent_ranges"] = range_cache
 	return resolved_range
 
 
@@ -4583,12 +4583,11 @@ func _build_cached_liquid_band_base(
 	var top_boundary_tangent_range := Vector2.ZERO
 	if (
 		not is_surface
-		and absf(_tilt) < 0.0005
 		and top_curve_depth > 0.001
 		and top_channel_weight <= 0.001
 		and top_wall_clearance <= 0.001
 	):
-		top_boundary_tangent_range = _get_cached_upright_boundary_tangent_range(
+		top_boundary_tangent_range = _get_cached_boundary_tangent_range(
 			chamber_polygon,
 			frame,
 			top_units,
@@ -4623,12 +4622,11 @@ func _build_cached_liquid_band_base(
 		)
 		var bottom_boundary_tangent_range := Vector2.ZERO
 		if (
-			absf(_tilt) < 0.0005
-			and bottom_curve_depth > 0.001
+			bottom_curve_depth > 0.001
 			and bottom_channel_weight <= 0.001
 			and bottom_wall_clearance <= 0.001
 		):
-			bottom_boundary_tangent_range = _get_cached_upright_boundary_tangent_range(
+			bottom_boundary_tangent_range = _get_cached_boundary_tangent_range(
 				bottom_boundary_polygon,
 				frame,
 				bottom_units,
