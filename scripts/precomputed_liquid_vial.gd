@@ -2650,20 +2650,6 @@ func _get_gravity_boundary_offset(
 		)
 
 	_ensure_precomputed_geometry_cache(rect)
-	if not _active_surface_solver_context_matches(
-		rect,
-		curve_depth,
-		pour_channel_weight,
-		pour_wall_clearance
-	):
-		_active_surface_solver_samples.clear()
-		_set_active_surface_solver_context(
-			rect,
-			curve_depth,
-			pour_channel_weight,
-			pour_wall_clearance
-		)
-
 	var target_area: float = _get_reference_liquid_area(
 		rect,
 		chamber_polygon,
@@ -2688,6 +2674,22 @@ func _get_gravity_boundary_offset(
 			estimated_offset,
 			float(frame["tangent_span"]) * 0.65
 		)
+	if not _active_surface_solver_context_matches(
+		rect,
+		curve_depth,
+		pour_channel_weight,
+		pour_wall_clearance,
+		boundary_tangent_range
+	):
+		_active_surface_solver_samples.clear()
+		_set_active_surface_solver_context(
+			rect,
+			curve_depth,
+			pour_channel_weight,
+			pour_wall_clearance,
+			boundary_tangent_range
+		)
+
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var min_projection: float = INF
 	var max_projection: float = -INF
@@ -3507,7 +3509,8 @@ func _active_surface_solver_context_matches(
 	rect: Rect2,
 	curve_depth: float,
 	pour_channel_weight: float,
-	pour_wall_clearance: float
+	pour_wall_clearance: float,
+	boundary_tangent_range: Vector2
 ) -> bool:
 	if _active_surface_solver_samples.size() < 2 or _active_surface_solver_context.is_empty():
 		return false
@@ -3521,6 +3524,11 @@ func _active_surface_solver_context_matches(
 		return false
 	if absf(pour_wall_clearance - float(_active_surface_solver_context["pour_wall_clearance"])) > 0.001:
 		return false
+	var cached_range: Vector2 = _active_surface_solver_context["boundary_tangent_range"]
+	if absf(boundary_tangent_range.x - cached_range.x) > 2.0:
+		return false
+	if absf(boundary_tangent_range.y - cached_range.y) > 2.0:
+		return false
 	return true
 
 
@@ -3529,14 +3537,16 @@ func _set_active_surface_solver_context(
 	rect: Rect2,
 	curve_depth: float,
 	pour_channel_weight: float,
-	pour_wall_clearance: float
+	pour_wall_clearance: float,
+	boundary_tangent_range: Vector2
 ) -> void:
 	_active_surface_solver_context = {
 		"rect": rect,
 		"tilt": _tilt,
 		"curve_depth": curve_depth,
 		"pour_channel_weight": pour_channel_weight,
-		"pour_wall_clearance": pour_wall_clearance
+		"pour_wall_clearance": pour_wall_clearance,
+		"boundary_tangent_range": boundary_tangent_range
 	}
 
 
