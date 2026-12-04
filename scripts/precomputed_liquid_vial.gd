@@ -165,10 +165,6 @@ const LIQUID_BAND_FADE_HEIGHT := 1.5
 
 const LIQUID_BOUNDARY_SAMPLES := 96
 
-# Keep the middle of a colour interface calm and straight; only the outer
-# portion rolls into its wall-contact points.
-const LIQUID_BOUNDARY_STRAIGHT_MIDDLE_RATIO := 0.62
-
 const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 
 const LIQUID_FLOOR_SAMPLES := 32
@@ -192,14 +188,10 @@ const LIQUID_GRAVITY_SOLVE_STEPS := 12
 
 const LIQUID_TILT_CACHE_EPSILON := 0.004
 
-# Completed layer geometry and integer boundary offsets are reused over a
-# coarser tilt bucket. The exposed surface still refreshes at the fine pose
-# threshold above, so it remains responsive while dragging.
-const LIQUID_GEOMETRY_CACHE_TILT_BUCKET_RADIANS := 0.035
-
 # The outlet point stays inside the foreground half of the mouth aperture.
 # The stream is layered above the glass artwork and below the foreground lip.
 
+const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 
 # The SVG is the sole source of glass highlights. This experiment draws no
 # inherited glass-reflection strokes over the new artwork.
@@ -2303,22 +2295,12 @@ func _build_gravity_half_plane(
 	keep_below: bool,
 	curve_depth: float,
 	pour_channel_weight: float = 0.0,
-	pour_wall_clearance: float = 0.0,
-	boundary_tangent_range: Vector2 = Vector2.ZERO
+	pour_wall_clearance: float = 0.0
 ) -> PackedVector2Array:
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var tangent_span: float = float(frame["tangent_span"])
-	if boundary_tangent_range.y - boundary_tangent_range.x <= 1.0:
-		boundary_tangent_range = _get_liquid_boundary_tangent_range(
-			_cached_chamber_polygon,
-			centre,
-			tangent,
-			normal,
-			offset,
-			tangent_span * 0.65
-		)
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
 
@@ -2328,11 +2310,8 @@ func _build_gravity_half_plane(
 			frame,
 			sample_index
 		)
-		var curve: float = _get_liquid_boundary_curve_offset_at_distance(
-			tangent_distance,
-			boundary_tangent_range,
-			curve_depth
-		)
+		var u: float = tangent_distance / tangent_span
+		var curve: float = _get_liquid_boundary_curve_offset(u, curve_depth)
 		var normal_offset: float = offset + curve
 
 		if (
@@ -2565,9 +2544,9 @@ func _get_reference_liquid_area(
 	if fill_units <= 0.0 or chamber_polygon.size() < 3:
 		return 0.0
 
-	# The reference-volume plane is always upright. Its curvature uses the
-	# actual intersection points at this fill height, matching the rendered
-	# gravity boundary rather than a fixed bottle-wide width.
+	# The reference-volume plane is always upright. Only the chamber's
+	# horizontal bounds matter; the inherited helper unnecessarily samples a
+	# much wider off-screen span with the same curved boundary.
 	var frame: Dictionary = _get_liquid_gravity_frame(rect, 0.0)
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
@@ -2580,30 +2559,28 @@ func _get_reference_liquid_area(
 		(effective_bottom_y - top_y) * fill_units / float(CAPACITY)
 	)
 	var offset: float = reference_y - centre.y - curve_depth
-	var boundary_tangent_range: Vector2 = _get_liquid_boundary_tangent_range(
-		chamber_polygon,
-		centre,
-		tangent,
-		normal,
-		offset,
-		tangent_span * 0.65
-	)
 
-	# Extend just beyond the local wall contacts so the half-plane's closing
-	# edges cannot intersect the chamber.
+	var min_x: float = INF
+	var max_x: float = -INF
+	for point in chamber_polygon:
+		min_x = minf(min_x, point.x)
+		max_x = maxf(max_x, point.x)
+
+	# Extend just beyond the chamber so the half-plane's closing edges cannot
+	# intersect it. The curve is still evaluated from the exact same formula.
 	const HORIZONTAL_MARGIN := 8.0
-	var left_distance: float = boundary_tangent_range.x - HORIZONTAL_MARGIN
-	var right_distance: float = boundary_tangent_range.y + HORIZONTAL_MARGIN
+	var left_x: float = min_x - HORIZONTAL_MARGIN
+	var right_x: float = max_x + HORIZONTAL_MARGIN
 	var boundary := PackedVector2Array()
 	for sample_index in range(REFERENCE_AREA_CURVE_SAMPLES + 1):
 		var tangent_distance: float = lerpf(
-			left_distance,
-			right_distance,
+			left_x - centre.x,
+			right_x - centre.x,
 			float(sample_index) / float(REFERENCE_AREA_CURVE_SAMPLES)
 		)
-		var curve: float = _get_liquid_boundary_curve_offset_at_distance(
-			tangent_distance,
-			boundary_tangent_range,
+		var normalized_distance: float = tangent_distance / tangent_span
+		var curve: float = _get_liquid_boundary_curve_offset(
+			normalized_distance,
 			curve_depth
 		)
 		boundary.append(
@@ -2632,10 +2609,11 @@ func _get_gravity_boundary_offset(
 	pour_channel_weight: float = 0.0,
 	pour_wall_clearance: float = 0.0
 ) -> float:
-	var is_exposed_top_surface: bool = (
+	var is_moving_top_surface: bool = (
 		absf(fill_units - _liquid_level) <= 0.001
+		and absf(fill_units - roundf(fill_units)) > 0.0001
 	)
-	if not is_exposed_top_surface or absf(_tilt) < 0.0005:
+	if not is_moving_top_surface or absf(_tilt) < 0.0005:
 		return _get_cached_gravity_boundary_offset(
 			rect,
 			chamber_polygon,
@@ -2647,6 +2625,20 @@ func _get_gravity_boundary_offset(
 		)
 
 	_ensure_precomputed_geometry_cache(rect)
+	if not _active_surface_solver_context_matches(
+		rect,
+		curve_depth,
+		pour_channel_weight,
+		pour_wall_clearance
+	):
+		_active_surface_solver_samples.clear()
+		_set_active_surface_solver_context(
+			rect,
+			curve_depth,
+			pour_channel_weight,
+			pour_wall_clearance
+		)
+
 	var target_area: float = _get_reference_liquid_area(
 		rect,
 		chamber_polygon,
@@ -2654,39 +2646,7 @@ func _get_gravity_boundary_offset(
 		curve_depth
 	)
 	var centre: Vector2 = frame["centre"]
-	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
-	var estimated_offset: float = _get_liquid_boundary_offset_estimate(
-		rect,
-		frame,
-		fill_units,
-		curve_depth
-	)
-	var boundary_tangent_range: Vector2 = _get_liquid_boundary_tangent_range(
-		chamber_polygon,
-		centre,
-		tangent,
-		normal,
-		estimated_offset,
-		float(frame["tangent_span"]) * 0.65
-	)
-	_store_liquid_boundary_tangent_range(frame, fill_units, boundary_tangent_range)
-	if not _active_surface_solver_context_matches(
-		rect,
-		curve_depth,
-		pour_channel_weight,
-		pour_wall_clearance,
-		boundary_tangent_range
-	):
-		_active_surface_solver_samples.clear()
-		_set_active_surface_solver_context(
-			rect,
-			curve_depth,
-			pour_channel_weight,
-			pour_wall_clearance,
-			boundary_tangent_range
-		)
-
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var min_projection: float = INF
 	var max_projection: float = -INF
@@ -2716,8 +2676,7 @@ func _get_gravity_boundary_offset(
 				candidate,
 				curve_depth,
 				pour_channel_weight,
-				pour_wall_clearance,
-				boundary_tangent_range
+				pour_wall_clearance
 			)
 			if absf(candidate_area - target_area) <= area_tolerance:
 				var retained_sample: Dictionary = _get_opposite_surface_solver_sample(
@@ -2730,13 +2689,6 @@ func _get_gravity_boundary_offset(
 					float(retained_sample["area"]),
 					candidate,
 					candidate_area
-				)
-				_store_resolved_flat_surface_tangent_range(
-					chamber_polygon,
-					frame,
-					fill_units,
-					candidate,
-					curve_depth
 				)
 				return candidate
 
@@ -2760,8 +2712,7 @@ func _get_gravity_boundary_offset(
 					corrected_candidate,
 					curve_depth,
 					pour_channel_weight,
-					pour_wall_clearance,
-					boundary_tangent_range
+					pour_wall_clearance
 				)
 				if absf(corrected_area - target_area) <= area_tolerance:
 					_store_active_surface_solver_samples(
@@ -2769,13 +2720,6 @@ func _get_gravity_boundary_offset(
 						candidate_area,
 						corrected_candidate,
 						corrected_area
-					)
-					_store_resolved_flat_surface_tangent_range(
-						chamber_polygon,
-						frame,
-						fill_units,
-						corrected_candidate,
-						curve_depth
 					)
 					return corrected_candidate
 
@@ -2786,15 +2730,7 @@ func _get_gravity_boundary_offset(
 		target_area,
 		curve_depth,
 		pour_channel_weight,
-		pour_wall_clearance,
-		boundary_tangent_range
-	)
-	_store_resolved_flat_surface_tangent_range(
-		chamber_polygon,
-		frame,
-		fill_units,
-		float(solved["offset"]),
-		curve_depth
+		pour_wall_clearance
 	)
 	_store_active_surface_solver_samples(
 		float(solved["low_offset"]),
@@ -2815,188 +2751,14 @@ func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
 
 
 
-func _store_liquid_boundary_tangent_range(
-	frame: Dictionary,
-	fill_units: float,
-	boundary_tangent_range: Vector2
-) -> void:
-	var range_cache: Dictionary = frame.get("boundary_tangent_ranges", {})
-	var key: String = "%0.4f" % fill_units
-	range_cache[key] = boundary_tangent_range
-	frame["boundary_tangent_ranges"] = range_cache
-
-
-func _get_cached_liquid_boundary_tangent_range(
-	frame: Dictionary,
-	fill_units: float
-) -> Vector2:
-	var range_cache: Dictionary = frame.get("boundary_tangent_ranges", {})
-	var key: String = "%0.4f" % fill_units
-	if range_cache.has(key):
-		return range_cache[key]
-	return Vector2.ZERO
-
-
-func _get_or_build_liquid_boundary_tangent_range(
-	chamber_polygon: PackedVector2Array,
-	frame: Dictionary,
-	fill_units: float,
-	boundary_offset: float
-) -> Vector2:
-	var cached_range: Vector2 = _get_cached_liquid_boundary_tangent_range(
-		frame,
-		fill_units
-	)
-	if cached_range.y - cached_range.x > 1.0:
-		return cached_range
-
-	var centre: Vector2 = frame["centre"]
-	var tangent: Vector2 = frame["tangent"]
-	var normal: Vector2 = frame["normal"]
-	var range: Vector2 = _get_liquid_boundary_tangent_range(
-		chamber_polygon,
-		centre,
-		tangent,
-		normal,
-		boundary_offset,
-		float(frame["tangent_span"]) * 0.65
-	)
-	_store_liquid_boundary_tangent_range(frame, fill_units, range)
-	return range
-
-
-func _store_resolved_flat_surface_tangent_range(
-	chamber_polygon: PackedVector2Array,
-	frame: Dictionary,
-	fill_units: float,
-	boundary_offset: float,
-	curve_depth: float
-) -> void:
-	if curve_depth > 0.001:
-		return
-
-	var centre: Vector2 = frame["centre"]
-	var tangent: Vector2 = frame["tangent"]
-	var normal: Vector2 = frame["normal"]
-	var resolved_range: Vector2 = _get_liquid_boundary_tangent_range(
-		chamber_polygon,
-		centre,
-		tangent,
-		normal,
-		boundary_offset,
-		float(frame["tangent_span"]) * 0.65
-	)
-	_store_liquid_boundary_tangent_range(frame, fill_units, resolved_range)
-
-
-func _get_liquid_boundary_offset_estimate(
-	rect: Rect2,
-	frame: Dictionary,
-	fill_units: float,
-	curve_depth: float
-) -> float:
-	var fill_fraction: float = clampf(
-		fill_units / float(CAPACITY),
-		0.0,
-		1.0
-	)
-	var top_y: float = rect.position.y + rect.size.y * _window_top_ratio
-	var effective_bottom_y: float = (
-		_cached_liquid_bottom_y + _cached_liquid_floor_depth
-	)
-	var reference_y: float = lerpf(effective_bottom_y, top_y, fill_fraction)
-	var reference_point := Vector2(rect.get_center().x, reference_y)
-	var frame_centre: Vector2 = frame["centre"]
-	var frame_normal: Vector2 = frame["normal"]
-	return (reference_point - frame_centre).dot(frame_normal) - curve_depth
-
-
-func _get_liquid_boundary_tangent_range(
-	chamber_polygon: PackedVector2Array,
-	centre: Vector2,
-	tangent: Vector2,
-	normal: Vector2,
-	boundary_offset: float,
-	fallback_half_span: float
-) -> Vector2:
-	# Intersect the uncurved gravity line with the actual inset chamber polygon.
-	# Each colour boundary therefore gets its own wall-contact points as the
-	# bottle narrows, widens or tilts.
-	if chamber_polygon.size() < 3:
-		var safe_span: float = maxf(1.0, fallback_half_span)
-		return Vector2(-safe_span, safe_span)
-
-	var first_distance: float = INF
-	var last_distance: float = -INF
-	const PROJECTION_EPSILON := 0.0001
-	for point_index in range(chamber_polygon.size()):
-		var first_point: Vector2 = chamber_polygon[point_index]
-		var second_point: Vector2 = chamber_polygon[
-			(point_index + 1) % chamber_polygon.size()
-		]
-		var first_projection: float = (first_point - centre).dot(normal)
-		var second_projection: float = (second_point - centre).dot(normal)
-		var first_delta: float = first_projection - boundary_offset
-		var second_delta: float = second_projection - boundary_offset
-		var first_tangent_distance: float = (first_point - centre).dot(tangent)
-		var second_tangent_distance: float = (second_point - centre).dot(tangent)
-
-		if absf(first_delta) <= PROJECTION_EPSILON:
-			first_distance = minf(first_distance, first_tangent_distance)
-			last_distance = maxf(last_distance, first_tangent_distance)
-		if absf(second_delta) <= PROJECTION_EPSILON:
-			first_distance = minf(first_distance, second_tangent_distance)
-			last_distance = maxf(last_distance, second_tangent_distance)
-
-		if first_delta * second_delta < 0.0:
-			var weight: float = first_delta / (first_delta - second_delta)
-			var intersection_distance: float = lerpf(
-				first_tangent_distance,
-				second_tangent_distance,
-				weight
-			)
-			first_distance = minf(first_distance, intersection_distance)
-			last_distance = maxf(last_distance, intersection_distance)
-
-	if first_distance == INF or last_distance - first_distance <= 1.0:
-		var safe_span: float = maxf(1.0, fallback_half_span)
-		return Vector2(-safe_span, safe_span)
-	return Vector2(first_distance, last_distance)
-
-
-
 func _get_liquid_boundary_curve_offset(
 	normalized_distance: float,
 	curve_depth: float
 ) -> float:
-	# The curve is the authored bottle-floor Bezier's normalized sag. Its
-	# symmetric Y controls (344, 348, 348, 344) produce 1 - edge_progress^2.
-	# Hold the middle flat, then let that measured contour ease into each
-	# boundary's own wall-contact point.
+	# Match the chamber floor's half-sine bowl: zero at both walls, deepest
+	# at the centre. Adjacent colours use this exact same boundary profile.
 	var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
-	var edge_progress: float = smoothstep(
-		LIQUID_BOUNDARY_STRAIGHT_MIDDLE_RATIO,
-		1.0,
-		normalized_position
-	)
-	return curve_depth * (1.0 - edge_progress * edge_progress)
-
-
-
-func _get_liquid_boundary_curve_offset_at_distance(
-	tangent_distance: float,
-	boundary_tangent_range: Vector2,
-	curve_depth: float
-) -> float:
-	var half_span: float = maxf(
-		1.0,
-		(boundary_tangent_range.y - boundary_tangent_range.x) * 0.5
-	)
-	var midpoint: float = (
-		boundary_tangent_range.x + boundary_tangent_range.y
-	) * 0.5
-	var normalized_distance: float = (tangent_distance - midpoint) / half_span
-	return _get_liquid_boundary_curve_offset(normalized_distance, curve_depth)
+	return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
 
 
 
@@ -3025,15 +2787,8 @@ func _get_cached_boundary_offset(
 	# Integer interfaces do not move while a colour above them drains.
 	# Reuse their gravity solution until the bottle crosses a tilt bucket.
 	var is_integer_boundary: bool = absf(fill_units - roundf(fill_units)) <= 0.0001
-	var is_exposed_surface_boundary: bool = (
-		absf(fill_units - _liquid_level) <= 0.001
-	)
-	var use_persistent_cache: bool = (
-		is_integer_boundary
-		and not is_exposed_surface_boundary
-	)
 	var persistent_key: String = "%s|%0.2f" % [local_key, curve_depth]
-	if use_persistent_cache and _integer_boundary_offset_cache.has(persistent_key):
+	if is_integer_boundary and _integer_boundary_offset_cache.has(persistent_key):
 		var cached_offset: float = float(_integer_boundary_offset_cache[persistent_key])
 		offset_cache[local_key] = cached_offset
 		return cached_offset
@@ -3046,7 +2801,7 @@ func _get_cached_boundary_offset(
 		curve_depth,
 		offset_cache
 	)
-	if use_persistent_cache:
+	if is_integer_boundary:
 		_integer_boundary_offset_cache[persistent_key] = boundary_offset
 	return boundary_offset
 
@@ -3070,7 +2825,7 @@ func _build_cached_liquid_band(
 		absf(bottom_units - roundf(bottom_units)) <= 0.0001
 		and absf(top_units - roundf(top_units)) <= 0.0001
 	)
-	if not is_complete_band or is_surface:
+	if not is_complete_band:
 		return _build_cached_liquid_band_base(
 			rect,
 			chamber_polygon,
@@ -3118,24 +2873,41 @@ func _get_surface_tangent_range(
 	chamber_polygon: PackedVector2Array,
 	frame: Dictionary,
 	boundary_offset: float,
-	boundary_tangent_range: Vector2 = Vector2.ZERO
+	curve_depth: float
 ) -> Vector2:
-	# The exposed meniscus uses the same exact wall contacts that defined its
-	# liquid-body boundary. Do not independently resample the chamber here.
-	if boundary_tangent_range.y - boundary_tangent_range.x > 1.0:
-		return boundary_tangent_range
-
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
-	return _get_liquid_boundary_tangent_range(
-		chamber_polygon,
-		centre,
-		tangent,
-		normal,
-		boundary_offset,
-		float(frame["tangent_span"]) * 0.65
-	)
+	var tangent_span: float = float(frame["tangent_span"])
+	var first_inside: float = INF
+	var last_inside: float = -INF
+
+	# The surface line can cross the vessel away from its centre when the
+	# bottle is heavily tilted. Sample both directions instead of guessing
+	# the opening width from a single horizontal profile row.
+	for sample_index in range(LIQUID_SURFACE_EXTENT_SAMPLES + 1):
+		var distance: float = lerpf(
+			-tangent_span,
+			tangent_span,
+			float(sample_index) / float(LIQUID_SURFACE_EXTENT_SAMPLES)
+		)
+		var normalized_distance: float = distance / tangent_span
+		var curve: float = _get_liquid_boundary_curve_offset(
+			normalized_distance,
+			curve_depth
+		)
+		var candidate: Vector2 = (
+			centre
+			+ tangent * distance
+			+ normal * (boundary_offset + curve + 0.25)
+		)
+		if Geometry2D.is_point_in_polygon(candidate, chamber_polygon):
+			first_inside = minf(first_inside, distance)
+			last_inside = maxf(last_inside, distance)
+
+	if first_inside == INF or last_inside <= first_inside:
+		return Vector2.ZERO
+	return Vector2(first_inside, last_inside)
 
 
 
@@ -3491,7 +3263,7 @@ func _clear_precomputed_geometry_cache() -> void:
 
 
 func _ensure_precomputed_geometry_cache(rect: Rect2) -> void:
-	var tilt_bucket: int = roundi(_tilt / LIQUID_GEOMETRY_CACHE_TILT_BUCKET_RADIANS)
+	var tilt_bucket: int = roundi(_tilt / LIQUID_TILT_CACHE_EPSILON)
 	if tilt_bucket != _geometry_cache_tilt_bucket or rect != _geometry_cache_rect:
 		_integer_boundary_offset_cache.clear()
 		_complete_band_geometry_cache.clear()
@@ -3582,8 +3354,7 @@ func _active_surface_solver_context_matches(
 	rect: Rect2,
 	curve_depth: float,
 	pour_channel_weight: float,
-	pour_wall_clearance: float,
-	boundary_tangent_range: Vector2
+	pour_wall_clearance: float
 ) -> bool:
 	if _active_surface_solver_samples.size() < 2 or _active_surface_solver_context.is_empty():
 		return false
@@ -3597,11 +3368,6 @@ func _active_surface_solver_context_matches(
 		return false
 	if absf(pour_wall_clearance - float(_active_surface_solver_context["pour_wall_clearance"])) > 0.001:
 		return false
-	var cached_range: Vector2 = _active_surface_solver_context["boundary_tangent_range"]
-	if absf(boundary_tangent_range.x - cached_range.x) > 2.0:
-		return false
-	if absf(boundary_tangent_range.y - cached_range.y) > 2.0:
-		return false
 	return true
 
 
@@ -3610,16 +3376,14 @@ func _set_active_surface_solver_context(
 	rect: Rect2,
 	curve_depth: float,
 	pour_channel_weight: float,
-	pour_wall_clearance: float,
-	boundary_tangent_range: Vector2
+	pour_wall_clearance: float
 ) -> void:
 	_active_surface_solver_context = {
 		"rect": rect,
 		"tilt": _tilt,
 		"curve_depth": curve_depth,
 		"pour_channel_weight": pour_channel_weight,
-		"pour_wall_clearance": pour_wall_clearance,
-		"boundary_tangent_range": boundary_tangent_range
+		"pour_wall_clearance": pour_wall_clearance
 	}
 
 
@@ -3675,8 +3439,7 @@ func _get_gravity_boundary_area(
 	offset: float,
 	curve_depth: float,
 	pour_channel_weight: float,
-	pour_wall_clearance: float,
-	boundary_tangent_range: Vector2 = Vector2.ZERO
+	pour_wall_clearance: float
 ) -> float:
 	var half_plane := _build_gravity_half_plane(
 		rect,
@@ -3685,8 +3448,7 @@ func _get_gravity_boundary_area(
 		true,
 		curve_depth,
 		pour_channel_weight,
-		pour_wall_clearance,
-		boundary_tangent_range
+		pour_wall_clearance
 	)
 	return _polygons_area(Geometry2D.intersect_polygons(chamber_polygon, half_plane))
 
@@ -3724,8 +3486,7 @@ func _solve_active_surface_boundary_binary(
 	target_area: float,
 	curve_depth: float,
 	pour_channel_weight: float,
-	pour_wall_clearance: float,
-	boundary_tangent_range: Vector2 = Vector2.ZERO
+	pour_wall_clearance: float
 ) -> Dictionary:
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
@@ -3751,8 +3512,7 @@ func _solve_active_surface_boundary_binary(
 			middle,
 			curve_depth,
 			pour_channel_weight,
-			pour_wall_clearance,
-			boundary_tangent_range
+			pour_wall_clearance
 		)
 		if area > target_area:
 			low = middle
@@ -4043,7 +3803,12 @@ func _append_precomputed_active_liquid_body_polygon(
 	var boundary_offset: float = float(band["surface_boundary_offset"])
 	var curve_depth: float = float(band["surface_curve_depth"])
 	var gravity_center: Vector2 = rect.get_center()
-	var boundary_tangent_range: Vector2 = band["surface_boundary_tangent_range"]
+	var tangent_span: float = (
+		absf(surface_tangent.x) * rect.size.x * 0.5
+		+ absf(surface_tangent.y) * rect.size.y * 0.5
+		+ 8.0
+	)
+
 	var vertex_offset: int = _mesh_vertices.size()
 	for point_index in range(polygon.size()):
 		var point: Vector2 = polygon[point_index]
@@ -4051,9 +3816,9 @@ func _append_precomputed_active_liquid_body_polygon(
 		_mesh_colors.append(vertex_colors[point_index])
 
 		var tangent_distance: float = (point - gravity_center).dot(surface_tangent)
-		var expected_boundary_offset: float = boundary_offset + _get_liquid_boundary_curve_offset_at_distance(
-			tangent_distance,
-			boundary_tangent_range,
+		var curve_position: float = tangent_distance / maxf(1.0, tangent_span)
+		var expected_boundary_offset: float = boundary_offset + _get_liquid_boundary_curve_offset(
+			curve_position,
 			curve_depth
 		)
 		var point_normal_offset: float = (point - gravity_center).dot(surface_normal)
@@ -4616,7 +4381,6 @@ func _get_cached_gravity_boundary_offset(
 	pour_wall_clearance: float = 0.0
 ) -> float:
 	var centre: Vector2 = frame["centre"]
-	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 
@@ -4651,21 +4415,6 @@ func _get_cached_gravity_boundary_offset(
 
 	var low: float = min_projection - curve_depth - margin
 	var high: float = max_projection + margin
-	var estimated_offset: float = _get_liquid_boundary_offset_estimate(
-		rect,
-		frame,
-		fill_units,
-		curve_depth
-	)
-	var boundary_tangent_range: Vector2 = _get_liquid_boundary_tangent_range(
-		chamber_polygon,
-		centre,
-		tangent,
-		normal,
-		estimated_offset,
-		float(frame["tangent_span"]) * 0.65
-	)
-	_store_liquid_boundary_tangent_range(frame, fill_units, boundary_tangent_range)
 	for _iteration in range(LIQUID_GRAVITY_SOLVE_STEPS):
 		var middle: float = (low + high) * 0.5
 		var half_plane := _build_gravity_half_plane(
@@ -4675,8 +4424,7 @@ func _get_cached_gravity_boundary_offset(
 			true,
 			curve_depth,
 			pour_channel_weight,
-			pour_wall_clearance,
-			boundary_tangent_range
+			pour_wall_clearance
 		)
 		var area: float = _polygons_area(
 			Geometry2D.intersect_polygons(chamber_polygon, half_plane)
@@ -4744,14 +4492,6 @@ func _build_cached_liquid_band_base(
 		top_curve_depth,
 		top_offset_cache
 	)
-	var top_boundary_tangent_range: Vector2 = (
-		_get_or_build_liquid_boundary_tangent_range(
-			chamber_polygon,
-			frame,
-			top_units,
-			top_offset
-		)
-	)
 	var top_half_plane := _build_gravity_half_plane(
 		rect,
 		frame,
@@ -4759,8 +4499,7 @@ func _build_cached_liquid_band_base(
 		true,
 		top_curve_depth,
 		top_channel_weight,
-		top_wall_clearance,
-		top_boundary_tangent_range
+		top_wall_clearance
 	)
 	var clipped_polygons: Array = Geometry2D.intersect_polygons(
 		chamber_polygon,
@@ -4779,14 +4518,6 @@ func _build_cached_liquid_band_base(
 			bottom_curve_depth,
 			bottom_offset_cache
 		)
-		var bottom_boundary_tangent_range: Vector2 = (
-			_get_or_build_liquid_boundary_tangent_range(
-				bottom_boundary_polygon,
-				frame,
-				bottom_units,
-				bottom_offset
-			)
-		)
 		var bottom_half_plane := _build_gravity_half_plane(
 			rect,
 			frame,
@@ -4794,8 +4525,7 @@ func _build_cached_liquid_band_base(
 			false,
 			bottom_curve_depth,
 			bottom_channel_weight,
-			bottom_wall_clearance,
-			bottom_boundary_tangent_range
+			bottom_wall_clearance
 		)
 		var band_polygons: Array = []
 		for current_polygon in clipped_polygons:
@@ -4834,7 +4564,7 @@ func _build_cached_liquid_band_base(
 		chamber_polygon,
 		frame,
 		top_offset,
-		top_boundary_tangent_range
+		top_curve_depth
 	)
 	var surface_radius_x: float = maxf(
 		0.0,
@@ -4882,7 +4612,6 @@ func _build_cached_liquid_band_base(
 			"surface_normal": normal,
 			"surface_radius_x": surface_radius_x,
 			"surface_boundary_offset": top_offset,
-			"surface_boundary_tangent_range": top_boundary_tangent_range,
 			"surface_curve_depth": top_curve_depth,
 			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
 			"is_surface": is_surface and piece_index == 0,
