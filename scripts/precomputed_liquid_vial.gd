@@ -20,10 +20,10 @@ const LIQUID_SURFACE_COLUMNS := 64
 
 const LIQUID_WALL_INSET_PIXELS := 4.5
 
-# Total distance from the authored SVG floor contour; side-wall clearance
-# remains independently controlled by LIQUID_GLASS_CLEARANCE_PIXELS.
-# Keep the entire front-facing base reflection visibly separate from
-# the liquid, including where the crescent rises along the lower corners.
+# Keep a consistent inset from the complete lower bottle contour so the
+# liquid's base edge and repeated layer separators share the same curvature.
+# Upper chamber wall clearance remains independently controlled by
+# LIQUID_GLASS_CLEARANCE_PIXELS.
 const LIQUID_FOOT_GLASS_INSET_PIXELS := 24.0
 
 const LIQUID_BAND_OVERLAP_PIXELS := 1.2
@@ -168,8 +168,6 @@ const LIQUID_BOUNDARY_SAMPLES := 96
 const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 
 const LIQUID_FLOOR_SAMPLES := 32
-
-const LIQUID_LOWER_WALL_SAMPLES := 16
 
 # Optional experimental outlet-boundary taper (reference only).
 # It nudges internal colour interfaces toward the lower inner wall near the
@@ -2230,39 +2228,6 @@ func _build_liquid_chamber_polygon(
 		left_wall.append(Vector2(left_x, y))
 		right_wall.append(Vector2(right_x, y))
 
-	# The window-derived side profile stops before the lower glass transitions.
-	# Continue both walls along the authored final left-wall Bezier and its mirror.
-	var lower_wall_segment: Array = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4]
-	var lower_start_point: Vector2 = lower_wall_segment[0]
-	left_wall.append(Vector2(
-		rect.position.x + rect.size.x * lower_start_point.x / BOTTLE_PROFILE_ART_WIDTH,
-		rect.position.y + rect.size.y * lower_start_point.y / BOTTLE_PROFILE_ART_HEIGHT
-	))
-	right_wall.append(Vector2(
-		rect.position.x + rect.size.x * (BOTTLE_PROFILE_ART_WIDTH - lower_start_point.x) / BOTTLE_PROFILE_ART_WIDTH,
-		rect.position.y + rect.size.y * lower_start_point.y / BOTTLE_PROFILE_ART_HEIGHT
-	))
-	for lower_sample_index in range(1, LIQUID_LOWER_WALL_SAMPLES + 1):
-		var lower_t: float = (
-			float(lower_sample_index) / float(LIQUID_LOWER_WALL_SAMPLES)
-		)
-		var lower_left_point: Vector2 = _evaluate_bottle_profile_bezier(
-			lower_wall_segment,
-			lower_t
-		)
-		var lower_right_point := Vector2(
-			BOTTLE_PROFILE_ART_WIDTH - lower_left_point.x,
-			lower_left_point.y
-		)
-		left_wall.append(Vector2(
-			rect.position.x + rect.size.x * lower_left_point.x / BOTTLE_PROFILE_ART_WIDTH,
-			rect.position.y + rect.size.y * lower_left_point.y / BOTTLE_PROFILE_ART_HEIGHT
-		))
-		right_wall.append(Vector2(
-			rect.position.x + rect.size.x * lower_right_point.x / BOTTLE_PROFILE_ART_WIDTH,
-			rect.position.y + rect.size.y * lower_right_point.y / BOTTLE_PROFILE_ART_HEIGHT
-		))
-
 	for point in left_wall:
 		polygon.append(point)
 
@@ -2276,10 +2241,7 @@ func _build_liquid_chamber_polygon(
 			rect.position.y + rect.size.y * floor_point.y / BOTTLE_PROFILE_ART_HEIGHT
 		))
 
-	# The floor path already ends at the lower-right Bezier endpoint.
-	# Continue back up through the appended lower-right transition, then the
-	# original window-derived side samples.
-	for sample_index in range(right_wall.size() - 2, -1, -1):
+	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES - 1, -1, -1):
 		polygon.append(right_wall[sample_index])
 
 	# Erode the measured glass contour by the line's inward half-width plus
