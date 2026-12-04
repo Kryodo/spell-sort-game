@@ -607,8 +607,20 @@ func get_liquid_surface_position_in_parent() -> Vector2:
 	):
 		_rebuild_cached_liquid_geometry(rect)
 	if _cached_liquid_bands.is_empty():
+		# An empty receiver has no cached liquid band yet. Use the same midpoint
+		# of the inset floor profile that defines the first visible liquid surface,
+		# rather than the old outer-glass bottom which makes the stream snap upward
+		# as soon as the first drop creates a liquid band.
+		var empty_floor_point: Vector2 = _get_bottle_floor_curve_inset_point(
+			0.5,
+			LIQUID_FOOT_GLASS_INSET_PIXELS
+		)
+		var empty_surface_local := Vector2(
+			rect.position.x + rect.size.x * empty_floor_point.x / BOTTLE_PROFILE_ART_WIDTH,
+			rect.position.y + rect.size.y * empty_floor_point.y / BOTTLE_PROFILE_ART_HEIGHT
+		)
 		return position + get_point_local_for_pose(
-			Vector2(rect.get_center().x, rect.position.y + rect.size.y * _window_bottom_ratio),
+			empty_surface_local,
 			Vector2(_lift, _tilt),
 			_draw_scale
 		)
