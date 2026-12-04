@@ -127,7 +127,7 @@ const ENABLE_SURFACE_EDGE_RIBBONS := false
 
 const LIQUID_SIDE_SAMPLES := 32
 
-const LIQUID_GLASS_CLEARANCE_PIXELS := 6.2
+const LIQUID_GLASS_CLEARANCE_PIXELS := 0.0
 
 const LIQUID_LAYER_REVEAL_MIN_AMOUNT := 0.04
 
@@ -1965,21 +1965,25 @@ func _build_liquid_chamber_polygon(
 	# Erode the measured glass contour by the line's inward half-width plus
 	# the desired 2-3 px clear-glass gap. This safe polygon is shared by every
 	# liquid body, surface ellipse, highlight and pour connector.
-	var inset_polygons: Array[PackedVector2Array] = Geometry2D.offset_polygon(
-		polygon,
-		-LIQUID_GLASS_CLEARANCE_PIXELS,
-		Geometry2D.JOIN_ROUND
-	)
 	var safe_polygon := PackedVector2Array()
-	var greatest_area: float = 0.0
-	for inset_value in inset_polygons:
-		var inset_candidate: PackedVector2Array = _sanitize_liquid_polygon(inset_value)
-		if inset_candidate.size() < 8:
-			continue
-		var candidate_area: float = _polygon_area(inset_candidate)
-		if candidate_area > greatest_area:
-			greatest_area = candidate_area
-			safe_polygon = inset_candidate
+	if LIQUID_GLASS_CLEARANCE_PIXELS <= 0.0:
+		# A/B test: use the authored chamber contour directly, without erosion.
+		safe_polygon = polygon.duplicate()
+	else:
+		var inset_polygons: Array[PackedVector2Array] = Geometry2D.offset_polygon(
+			polygon,
+			-LIQUID_GLASS_CLEARANCE_PIXELS,
+			Geometry2D.JOIN_ROUND
+		)
+		var greatest_area: float = 0.0
+		for inset_value in inset_polygons:
+			var inset_candidate: PackedVector2Array = _sanitize_liquid_polygon(inset_value)
+			if inset_candidate.size() < 8:
+				continue
+			var candidate_area: float = _polygon_area(inset_candidate)
+			if candidate_area > greatest_area:
+				greatest_area = candidate_area
+				safe_polygon = inset_candidate
 	if safe_polygon.is_empty():
 		push_warning("Vial renderer: unable to build the inset liquid-safe chamber.")
 		return PackedVector2Array()
