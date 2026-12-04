@@ -20,10 +20,10 @@ const LIQUID_SURFACE_COLUMNS := 64
 
 const LIQUID_WALL_INSET_PIXELS := 4.5
 
-# Keep a consistent inset from the complete lower bottle contour so the
-# liquid's base edge and repeated layer separators share the same curvature.
-# Upper chamber wall clearance remains independently controlled by
-# LIQUID_GLASS_CLEARANCE_PIXELS.
+# Total distance from the authored SVG floor contour; side-wall clearance
+# remains independently controlled by LIQUID_GLASS_CLEARANCE_PIXELS.
+# Keep the entire front-facing base reflection visibly separate from
+# the liquid, including where the crescent rises along the lower corners.
 const LIQUID_FOOT_GLASS_INSET_PIXELS := 24.0
 
 const LIQUID_BAND_OVERLAP_PIXELS := 1.2
@@ -239,16 +239,6 @@ var _cached_pour_wall_profile := PackedVector2Array()
 var _cached_liquid_bottom_y: float = 0.0
 
 var _cached_liquid_floor_depth: float = 0.0
-
-# Shared lower-glass contour: the two lower side transitions plus the central
-# floor Bezier, inset using the same clearance profile as the bottom liquid clip.
-var _cached_bottom_contour_rect := Rect2()
-
-var _cached_bottom_contour_inset_points := PackedVector2Array()
-
-var _cached_bottom_contour_deviation_vectors := PackedVector2Array()
-
-var _cached_internal_boundary_profile_depth: float = 0.0
 
 var _cached_liquid_tilt: float = 999.0
 
@@ -834,167 +824,6 @@ func _get_bottle_floor_curve_inset_point(t: float, inset_pixels: float) -> Vecto
 	var inward_normal := Vector2(tangent.y, -tangent.x).normalized()
 	return floor_point + inward_normal * maxf(0.0, inset_pixels)
 
-
-
-func _get_bottle_profile_bezier_t_at_x(segment: Array, target_x: float) -> float:
-	var low_t: float = 0.0
-	var high_t: float = 1.0
-	for _iteration in range(16):
-		var mid_t: float = (low_t + high_t) * 0.5
-		var sample: Vector2 = _evaluate_bottle_profile_bezier(segment, mid_t)
-		if sample.x < target_x:
-			low_t = mid_t
-		else:
-			high_t = mid_t
-	return (low_t + high_t) * 0.5
-
-
-func _get_bottle_profile_bezier_tangent(segment: Array, t: float) -> Vector2:
-	var clamped_t: float = clampf(t, 0.0, 1.0)
-	var inverse_t: float = 1.0 - clamped_t
-	var p0: Vector2 = segment[0]
-	var p1: Vector2 = segment[1]
-	var p2: Vector2 = segment[2]
-	var p3: Vector2 = segment[3]
-	return (
-		(p1 - p0) * (3.0 * inverse_t * inverse_t)
-		+ (p2 - p1) * (6.0 * inverse_t * clamped_t)
-		+ (p3 - p2) * (3.0 * clamped_t * clamped_t)
-	)
-
-
-func _get_bottle_lower_contour_point_at_x(source_x: float) -> Vector2:
-	var lower_wall_segment: Array = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4]
-	var floor_start_x: float = float(BOTTLE_FLOOR_BEZIER_SEGMENT[0].x)
-	var floor_end_x: float = float(BOTTLE_FLOOR_BEZIER_SEGMENT[3].x)
-	if source_x <= floor_start_x:
-		var lower_t: float = _get_bottle_profile_bezier_t_at_x(
-			lower_wall_segment,
-			source_x
-		)
-		return _evaluate_bottle_profile_bezier(lower_wall_segment, lower_t)
-	if source_x <= floor_end_x:
-		var floor_t: float = _get_bottle_profile_bezier_t_at_x(
-			BOTTLE_FLOOR_BEZIER_SEGMENT,
-			source_x
-		)
-		return _get_bottle_floor_curve_point(floor_t)
-
-	var mirrored_x: float = BOTTLE_PROFILE_ART_WIDTH - source_x
-	var mirrored_t: float = _get_bottle_profile_bezier_t_at_x(
-		lower_wall_segment,
-		mirrored_x
-	)
-	var mirrored_left_point: Vector2 = _evaluate_bottle_profile_bezier(
-		lower_wall_segment,
-		mirrored_t
-	)
-	return Vector2(
-		BOTTLE_PROFILE_ART_WIDTH - mirrored_left_point.x,
-		mirrored_left_point.y
-	)
-
-
-func _get_bottle_lower_contour_tangent_at_x(source_x: float) -> Vector2:
-	var lower_wall_segment: Array = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4]
-	var floor_start_x: float = float(BOTTLE_FLOOR_BEZIER_SEGMENT[0].x)
-	var floor_end_x: float = float(BOTTLE_FLOOR_BEZIER_SEGMENT[3].x)
-	if source_x <= floor_start_x:
-		var lower_t: float = _get_bottle_profile_bezier_t_at_x(
-			lower_wall_segment,
-			source_x
-		)
-		return _get_bottle_profile_bezier_tangent(lower_wall_segment, lower_t)
-	if source_x <= floor_end_x:
-		var floor_t: float = _get_bottle_profile_bezier_t_at_x(
-			BOTTLE_FLOOR_BEZIER_SEGMENT,
-			source_x
-		)
-		return _get_bottle_floor_curve_tangent(floor_t)
-
-	var mirrored_x: float = BOTTLE_PROFILE_ART_WIDTH - source_x
-	var mirrored_t: float = _get_bottle_profile_bezier_t_at_x(
-		lower_wall_segment,
-		mirrored_x
-	)
-	var mirrored_tangent: Vector2 = _get_bottle_profile_bezier_tangent(
-		lower_wall_segment,
-		mirrored_t
-	)
-	return Vector2(mirrored_tangent.x, -mirrored_tangent.y)
-
-
-func _get_cached_bottom_contour_profile(rect: Rect2) -> Dictionary:
-	if (
-		rect == _cached_bottom_contour_rect
-		and _cached_bottom_contour_inset_points.size()
-			== LIQUID_BOUNDARY_SAMPLES + 1
-		and _cached_bottom_contour_deviation_vectors.size()
-			== LIQUID_BOUNDARY_SAMPLES + 1
-	):
-		return {
-			"inset_points": _cached_bottom_contour_inset_points,
-			"deviations": _cached_bottom_contour_deviation_vectors,
-			"depth": _cached_internal_boundary_profile_depth
-		}
-
-	var lower_wall_segment: Array = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4]
-	var left_outer_x: float = float(lower_wall_segment[0].x)
-	var right_outer_x: float = BOTTLE_PROFILE_ART_WIDTH - left_outer_x
-	var horizontal_scale: float = rect.size.x / BOTTLE_PROFILE_ART_WIDTH
-	var vertical_scale: float = rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
-	var inset_points := PackedVector2Array()
-
-	# One constant authored-space inset preserves the exact lower-contour
-	# curvature while keeping the approved glass/reflection clearance.
-	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
-		var normalized_x: float = (
-			float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
-		)
-		var source_x: float = lerpf(left_outer_x, right_outer_x, normalized_x)
-		var source_point: Vector2 = _get_bottle_lower_contour_point_at_x(source_x)
-		var source_tangent: Vector2 = _get_bottle_lower_contour_tangent_at_x(source_x)
-		var source_inward_normal := Vector2(
-			source_tangent.y,
-			-source_tangent.x
-		).normalized()
-		var inset_source_point: Vector2 = (
-			source_point
-			+ source_inward_normal * LIQUID_FOOT_GLASS_INSET_PIXELS
-		)
-		inset_points.append(Vector2(
-			rect.position.x + inset_source_point.x * horizontal_scale,
-			rect.position.y + inset_source_point.y * vertical_scale
-		))
-
-	var left_endpoint: Vector2 = inset_points[0]
-	var right_endpoint: Vector2 = inset_points[inset_points.size() - 1]
-	var deviations := PackedVector2Array()
-	var greatest_downward_deviation: float = 0.0
-	for sample_index in range(inset_points.size()):
-		var normalized_x: float = (
-			float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
-		)
-		var chord_point: Vector2 = left_endpoint.lerp(
-			right_endpoint,
-			normalized_x
-		)
-		var deviation: Vector2 = inset_points[sample_index] - chord_point
-		deviations.append(deviation)
-		greatest_downward_deviation = maxf(
-			greatest_downward_deviation,
-			deviation.y
-		)
-
-	_cached_bottom_contour_rect = rect
-	_cached_bottom_contour_inset_points = inset_points
-	_cached_bottom_contour_deviation_vectors = deviations
-	_cached_internal_boundary_profile_depth = greatest_downward_deviation
-	return {
-		"inset_points": _cached_bottom_contour_inset_points,
-		"deviations": _cached_bottom_contour_deviation_vectors,
-		"depth": _cached_internal_boundary_profile_depth
-	}
 
 
 func _profile_points() -> Array[Vector2]:
@@ -2160,25 +1989,39 @@ func _same_liquid_colour(first: Color, second: Color) -> bool:
 func _build_liquid_foot_inset_clip_polygon(rect: Rect2) -> PackedVector2Array:
 	var clip_polygon := PackedVector2Array()
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
-	var profile: Dictionary = _get_cached_bottom_contour_profile(rect)
-	var inset_points: PackedVector2Array = profile["inset_points"]
-	if inset_points.size() < 3:
-		return PackedVector2Array()
-
-	var left_tangent: Vector2 = (
-		inset_points[1] - inset_points[0]
-	).normalized()
-	var right_tangent: Vector2 = (
-		inset_points[inset_points.size() - 1]
-		- inset_points[inset_points.size() - 2]
-	).normalized()
-	var left_extension: Vector2 = inset_points[0] - left_tangent * margin
-	var right_extension: Vector2 = (
-		inset_points[inset_points.size() - 1] + right_tangent * margin
+	var horizontal_scale: float = rect.size.x / BOTTLE_PROFILE_ART_WIDTH
+	var vertical_scale: float = rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
+	var left_floor_art: Vector2 = _get_bottle_floor_curve_inset_point(
+		0.0,
+		LIQUID_FOOT_GLASS_INSET_PIXELS
 	)
+	var right_floor_art: Vector2 = _get_bottle_floor_curve_inset_point(
+		1.0,
+		LIQUID_FOOT_GLASS_INSET_PIXELS
+	)
+	var left_floor_point := Vector2(
+		rect.position.x + left_floor_art.x * horizontal_scale,
+		rect.position.y + left_floor_art.y * vertical_scale
+	)
+	var right_floor_point := Vector2(
+		rect.position.x + right_floor_art.x * horizontal_scale,
+		rect.position.y + right_floor_art.y * vertical_scale
+	)
+	var left_tangent_art: Vector2 = _get_bottle_floor_curve_tangent(0.0)
+	var right_tangent_art: Vector2 = _get_bottle_floor_curve_tangent(1.0)
+	var left_tangent := Vector2(
+		left_tangent_art.x * horizontal_scale,
+		left_tangent_art.y * vertical_scale
+	).normalized()
+	var right_tangent := Vector2(
+		right_tangent_art.x * horizontal_scale,
+		right_tangent_art.y * vertical_scale
+	).normalized()
+	var left_extension: Vector2 = left_floor_point - left_tangent * margin
+	var right_extension: Vector2 = right_floor_point + right_tangent * margin
 
-	# Extend along the actual lower-side contour tangents outside the chamber.
-	# The visible clipping edge is the complete inset bottle contour itself.
+	# This keeps the area above the offset floor. Tangent extensions let the
+	# new floor meet the existing side-wall inset without a flat-bottom cutoff.
 	clip_polygon.append(Vector2(
 		rect.position.x - margin,
 		rect.position.y - margin
@@ -2188,10 +2031,19 @@ func _build_liquid_foot_inset_clip_polygon(rect: Rect2) -> PackedVector2Array:
 		rect.position.y - margin
 	))
 	clip_polygon.append(right_extension)
-	for point_index in range(inset_points.size() - 1, -1, -1):
-		clip_polygon.append(inset_points[point_index])
+	for sample_index in range(LIQUID_FLOOR_SAMPLES, -1, -1):
+		var floor_t: float = float(sample_index) / float(LIQUID_FLOOR_SAMPLES)
+		var floor_point: Vector2 = _get_bottle_floor_curve_inset_point(
+			floor_t,
+			LIQUID_FOOT_GLASS_INSET_PIXELS
+		)
+		clip_polygon.append(Vector2(
+			rect.position.x + floor_point.x * horizontal_scale,
+			rect.position.y + floor_point.y * vertical_scale
+		))
 	clip_polygon.append(left_extension)
 	return _sanitize_liquid_polygon(clip_polygon)
+
 
 
 func _build_liquid_chamber_polygon(
@@ -2444,23 +2296,12 @@ func _build_gravity_half_plane(
 	curve_depth: float,
 	pour_channel_weight: float = 0.0,
 	pour_wall_clearance: float = 0.0,
-	boundary_tangent_range: Vector2 = Vector2.ZERO,
-	use_internal_boundary_profile: bool = false
+	boundary_tangent_range: Vector2 = Vector2.ZERO
 ) -> PackedVector2Array:
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
 	var tangent_span: float = float(frame["tangent_span"])
-	var profile_deviations := PackedVector2Array()
-	var use_profile: bool = (
-		use_internal_boundary_profile
-		and boundary_tangent_range.y - boundary_tangent_range.x > 1.0
-		and _cached_internal_boundary_profile_depth > 0.001
-	)
-	if use_profile:
-		var profile: Dictionary = _get_cached_bottom_contour_profile(rect)
-		profile_deviations = profile["deviations"]
-		use_profile = profile_deviations.size() == LIQUID_BOUNDARY_SAMPLES + 1
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
 
@@ -2486,34 +2327,6 @@ func _build_gravity_half_plane(
 			normalized_distance,
 			curve_depth
 		)
-		if use_profile:
-			var profile_position: float = clampf(
-				(normalized_distance + 1.0) * 0.5,
-				0.0,
-				1.0
-			)
-			var profile_sample_position: float = (
-				profile_position * float(LIQUID_BOUNDARY_SAMPLES)
-			)
-			var profile_lower_index: int = clampi(
-				int(floor(profile_sample_position)),
-				0,
-				LIQUID_BOUNDARY_SAMPLES
-			)
-			var profile_upper_index: int = mini(
-				profile_lower_index + 1,
-				LIQUID_BOUNDARY_SAMPLES
-			)
-			var profile_blend: float = (
-				profile_sample_position - float(profile_lower_index)
-			)
-			var profile_deviation: Vector2 = profile_deviations[
-				profile_lower_index
-			].lerp(
-				profile_deviations[profile_upper_index],
-				profile_blend
-			)
-			curve = profile_deviation.dot(normal)
 		var normal_offset: float = offset + curve
 
 		if (
@@ -2945,26 +2758,20 @@ func _get_gravity_boundary_offset(
 
 
 func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
-	# Preserve the existing exposed-surface curvature. Internal colour
-	# interfaces use the separate full-contour depth below.
+	# Internal colour interfaces reuse the vessel floor's curve depth. The
+	# full-capacity top remains the exposed ellipse, not another bowl.
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
 	return _cached_liquid_floor_depth
 
 
 
-func _get_internal_liquid_boundary_curve_depth(fill_units: float) -> float:
-	if fill_units >= float(CAPACITY) - 0.0001:
-		return 0.0
-	return _cached_internal_boundary_profile_depth
-
-
 func _get_liquid_boundary_curve_offset(
 	normalized_distance: float,
 	curve_depth: float
 ) -> float:
-	# Retained for the gravity-area solver and the exposed-surface path.
-	# Rendered internal separators use the cached authored bottle contour.
+	# Match the chamber floor's half-sine bowl: zero at both walls, deepest
+	# at the centre. Adjacent colours use this exact same boundary profile.
 	var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
 	return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
 
@@ -3057,11 +2864,10 @@ func _get_cached_boundary_offset(
 
 	var pour_channel_weight: float = _get_pouring_boundary_weight(fill_units)
 	var pour_wall_clearance: float = _get_pouring_boundary_clearance(fill_units)
-	var local_key: String = "%0.4f|%0.3f|%0.3f|%0.2f" % [
+	var local_key: String = "%0.4f|%0.3f|%0.3f" % [
 		fill_units,
 		pour_channel_weight,
-		pour_wall_clearance,
-		curve_depth
+		pour_wall_clearance
 	]
 	if offset_cache.has(local_key):
 		return float(offset_cache[local_key])
@@ -4730,11 +4536,10 @@ func _get_cached_boundary_offset_base(
 ) -> float:
 	var pour_channel_weight: float = _get_pouring_boundary_weight(fill_units)
 	var pour_wall_clearance: float = _get_pouring_boundary_clearance(fill_units)
-	var key: String = "%0.4f|%0.3f|%0.3f|%0.2f" % [
+	var key: String = "%0.4f|%0.3f|%0.3f" % [
 		fill_units,
 		pour_channel_weight,
-		pour_wall_clearance,
-		curve_depth
+		pour_wall_clearance
 	]
 	if offset_cache.has(key):
 		return float(offset_cache[key])
@@ -4765,8 +4570,6 @@ func _build_cached_liquid_band_base(
 	is_surface: bool
 ) -> Array[Dictionary]:
 	var top_curve_depth: float = _get_liquid_boundary_curve_depth(top_units)
-	if not is_surface:
-		top_curve_depth = _get_internal_liquid_boundary_curve_depth(top_units)
 	var top_channel_weight: float = _get_pouring_boundary_weight(top_units)
 	var top_wall_clearance: float = _get_pouring_boundary_clearance(top_units)
 	var top_offset: float = _get_cached_boundary_offset(
@@ -4798,8 +4601,7 @@ func _build_cached_liquid_band_base(
 		top_curve_depth,
 		top_channel_weight,
 		top_wall_clearance,
-		top_boundary_tangent_range,
-		not is_surface
+		top_boundary_tangent_range
 	)
 	var clipped_polygons: Array = Geometry2D.intersect_polygons(
 		chamber_polygon,
@@ -4807,7 +4609,7 @@ func _build_cached_liquid_band_base(
 	)
 
 	if bottom_units > 0.0001 and not clipped_polygons.is_empty():
-		var bottom_curve_depth: float = _get_internal_liquid_boundary_curve_depth(bottom_units)
+		var bottom_curve_depth: float = _get_liquid_boundary_curve_depth(bottom_units)
 		var bottom_channel_weight: float = _get_pouring_boundary_weight(bottom_units)
 		var bottom_wall_clearance: float = _get_pouring_boundary_clearance(bottom_units)
 		var bottom_offset: float = _get_cached_boundary_offset(
@@ -4838,8 +4640,7 @@ func _build_cached_liquid_band_base(
 			bottom_curve_depth,
 			bottom_channel_weight,
 			bottom_wall_clearance,
-			bottom_boundary_tangent_range,
-			true
+			bottom_boundary_tangent_range
 		)
 		var band_polygons: Array = []
 		for current_polygon in clipped_polygons:
