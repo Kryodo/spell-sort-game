@@ -945,10 +945,8 @@ func _get_cached_bottom_contour_profile(rect: Rect2) -> Dictionary:
 	var right_outer_x: float = BOTTLE_PROFILE_ART_WIDTH - left_outer_x
 	var left_floor_join_x: float = float(lower_wall_segment[3].x)
 	var right_floor_join_x: float = BOTTLE_PROFILE_ART_WIDTH - left_floor_join_x
-	var baseline_y: float = float(lower_wall_segment[0].y)
 	var horizontal_scale: float = rect.size.x / BOTTLE_PROFILE_ART_WIDTH
 	var vertical_scale: float = rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
-	var raw_points := PackedVector2Array()
 	var inset_points := PackedVector2Array()
 
 	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
@@ -958,17 +956,9 @@ func _get_cached_bottom_contour_profile(rect: Rect2) -> Dictionary:
 		var source_x: float = lerpf(left_outer_x, right_outer_x, normalized_x)
 		var source_point: Vector2 = _get_bottle_lower_contour_point_at_x(source_x)
 		var source_tangent: Vector2 = _get_bottle_lower_contour_tangent_at_x(source_x)
-		var local_point := Vector2(
-			rect.position.x + source_point.x * horizontal_scale,
-			rect.position.y + source_point.y * vertical_scale
-		)
-		var local_tangent := Vector2(
-			source_tangent.x * horizontal_scale,
-			source_tangent.y * vertical_scale
-		).normalized()
-		var inward_normal := Vector2(
-			local_tangent.y,
-			-local_tangent.x
+		var source_inward_normal := Vector2(
+			source_tangent.y,
+			-source_tangent.x
 		).normalized()
 
 		var inset_pixels: float = LIQUID_FOOT_GLASS_INSET_PIXELS
@@ -995,8 +985,13 @@ func _get_cached_bottom_contour_profile(rect: Rect2) -> Dictionary:
 				smoothstep(0.0, 1.0, right_progress)
 			)
 
-		raw_points.append(local_point)
-		inset_points.append(local_point + inward_normal * inset_pixels)
+		var inset_source_point: Vector2 = (
+			source_point + source_inward_normal * inset_pixels
+		)
+		inset_points.append(Vector2(
+			rect.position.x + inset_source_point.x * horizontal_scale,
+			rect.position.y + inset_source_point.y * vertical_scale
+		))
 
 	var left_endpoint: Vector2 = inset_points[0]
 	var right_endpoint: Vector2 = inset_points[inset_points.size() - 1]
