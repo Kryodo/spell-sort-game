@@ -7,8 +7,6 @@ const VialArtworkLayerScript = preload("res://scripts/precomputed_vial_artwork_l
 const BaseRefractionLayerScript = preload("res://scripts/precomputed_vial_base_refraction.gd")
 const CompletionDustLayerScript = preload("res://scripts/precomputed_vial_completion_dust.gd")
 const CompletionCorkLayerScript = preload("res://scripts/precomputed_vial_completion_cork.gd")
-const ChamberDiagnosticsScript = preload("res://scripts/precomputed_vial_chamber_diagnostics.gd")
-
 const CAPACITY := 4
 
 const LIQUID_BOTTOM_RATIO := 0.938
@@ -210,8 +208,6 @@ var _liquid_geometry_dirty: bool = true
 
 var _cached_chamber_polygon := PackedVector2Array()
 
-var _debug_raw_chamber_polygon := PackedVector2Array()
-
 var _cached_pour_wall_profile := PackedVector2Array()
 
 var _cached_liquid_floor_depth: float = 0.0
@@ -251,8 +247,6 @@ var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
 
 var _active_surface_mesh_layer: MeshInstance2D
-
-var _liquid_chamber_debug_overlay: Node2D
 
 var _liquid_mesh_material: ShaderMaterial
 
@@ -394,14 +388,6 @@ func _ready() -> void:
 	_active_surface_mesh_layer.material = _liquid_mesh_material
 	add_child(_active_surface_mesh_layer)
 	move_child(_active_surface_mesh_layer, 3)
-
-	# Temporary diagnostic overlay: outlines the authored chamber, the
-	# inset liquid-safe chamber and the four calculated fill-level chords.
-	_liquid_chamber_debug_overlay = ChamberDiagnosticsScript.new() as Node2D
-	_liquid_chamber_debug_overlay.name = "LiquidChamberDiagnostics"
-	_liquid_chamber_debug_overlay.z_index = 50
-	_artwork_transform.add_child(_liquid_chamber_debug_overlay)
-	_liquid_chamber_debug_overlay.call("configure", self)
 
 	_update_liquid_mesh_transform()
 
@@ -708,8 +694,6 @@ func _process(delta: float) -> void:
 
 
 	_update_artwork_transform()
-	if is_instance_valid(_liquid_chamber_debug_overlay):
-		_liquid_chamber_debug_overlay.queue_redraw()
 	if is_instance_valid(_front_mouth_lip_overlay) and _front_mouth_lip_overlay.visible:
 		_front_mouth_lip_overlay.queue_redraw()
 
@@ -1352,8 +1336,6 @@ func _invalidate_liquid_geometry() -> void:
 	_precomputed_mesh_dirty = true
 	_liquid_geometry_dirty = true
 	queue_redraw()
-	if is_instance_valid(_liquid_chamber_debug_overlay):
-		_liquid_chamber_debug_overlay.queue_redraw()
 
 
 
@@ -1402,7 +1384,6 @@ func set_vial_art(texture: Texture2D) -> void:
 func _build_inner_window_profile() -> void:
 	_window_profile.clear()
 	_cached_chamber_polygon = PackedVector2Array()
-	_debug_raw_chamber_polygon = PackedVector2Array()
 	_cached_pour_wall_profile = PackedVector2Array()
 
 	# Use the new bottle's hand-authored silhouette instead of scanning the
@@ -1934,38 +1915,6 @@ func _same_liquid_colour(first: Color, second: Color) -> bool:
 
 
 
-func get_liquid_chamber_diagnostic_data() -> Dictionary:
-	var rect: Rect2 = _get_vessel_rect()
-	if _cached_chamber_polygon.is_empty() or rect != _cached_liquid_rect:
-		_cached_chamber_polygon = _build_liquid_chamber_polygon(rect)
-		_cached_liquid_rect = rect
-
-	var frame: Dictionary = _get_liquid_gravity_frame(rect, _tilt)
-	var offset_cache: Dictionary = {}
-	var level_lines: Array[PackedVector2Array] = []
-	for fill_level in range(1, CAPACITY + 1):
-		var boundary_offset: float = _get_cached_boundary_offset(
-			rect,
-			_cached_chamber_polygon,
-			frame,
-			float(fill_level),
-			0.0,
-			offset_cache
-		)
-		var boundary_geometry: Dictionary = _build_gravity_boundary_geometry(
-			frame,
-			boundary_offset,
-			0.0
-		)
-		level_lines.append(boundary_geometry["interface_points"])
-
-	return {
-		"raw_outline": _debug_raw_chamber_polygon,
-		"safe_outline": _cached_chamber_polygon,
-		"level_lines": level_lines
-	}
-
-
 func _build_liquid_chamber_polygon(
 	rect: Rect2,
 	top_ratio: float = BOTTLE_BODY_TOP_RATIO
@@ -2012,11 +1961,6 @@ func _build_liquid_chamber_polygon(
 
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES - 1, -1, -1):
 		polygon.append(right_wall[sample_index])
-
-	# Keep the uneoded, authored profile as a separate diagnostic contour.
-	# The overlay compares this outline with the inset polygon actually used by
-	# the liquid renderer, directly over the bottle illustration.
-	_debug_raw_chamber_polygon = polygon.duplicate()
 
 	# Erode the measured glass contour by the line's inward half-width plus
 	# the desired 2-3 px clear-glass gap. This safe polygon is shared by every
