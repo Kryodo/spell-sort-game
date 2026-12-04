@@ -2300,7 +2300,10 @@ func _build_liquid_chamber_polygon(
 			rect.position.y + rect.size.y * floor_point.y / BOTTLE_PROFILE_ART_HEIGHT
 		))
 
-	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES - 1, -1, -1):
+	# The floor path already ends at the lower-right Bezier endpoint.
+	# Continue back up through the appended lower-right transition, then the
+	# original window-derived side samples.
+	for sample_index in range(right_wall.size() - 2, -1, -1):
 		polygon.append(right_wall[sample_index])
 
 	# Erode the measured glass contour by the line's inward half-width plus
