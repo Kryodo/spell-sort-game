@@ -26,6 +26,10 @@ const LIQUID_WALL_INSET_PIXELS := 4.5
 # the liquid, including where the crescent rises along the lower corners.
 const LIQUID_FOOT_GLASS_INSET_PIXELS := 24.0
 
+# Internal colour separators use a quarter of the authored lower-glass rise
+# as their U-curve depth. The actual top meniscus keeps its separate depth.
+const LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO := 0.25
+
 const LIQUID_BAND_OVERLAP_PIXELS := 1.2
 
 const GLASS_OVERLAY_PATHS: Array[String] = [
@@ -239,6 +243,8 @@ var _cached_pour_wall_profile := PackedVector2Array()
 var _cached_liquid_bottom_y: float = 0.0
 
 var _cached_liquid_floor_depth: float = 0.0
+
+var _cached_internal_boundary_curve_depth: float = 0.0
 
 var _cached_liquid_tilt: float = 999.0
 
@@ -2078,6 +2084,16 @@ func _build_liquid_chamber_polygon(
 		* rect.size.y
 		/ BOTTLE_PROFILE_ART_HEIGHT
 	)
+	var lower_transition_start_y: float = float(
+		BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4][0].y
+	)
+	var floor_centre_y: float = _get_bottle_floor_curve_point(0.5).y
+	_cached_internal_boundary_curve_depth = (
+		(floor_centre_y - lower_transition_start_y)
+		* rect.size.y
+		/ BOTTLE_PROFILE_ART_HEIGHT
+		* LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO
+	)
 
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES + 1):
 		var t: float = float(sample_index) / float(LIQUID_CHAMBER_SIDE_SAMPLES)
@@ -2764,6 +2780,12 @@ func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
 		return 0.0
 	return _cached_liquid_floor_depth
 
+
+
+func _get_internal_liquid_boundary_curve_depth(fill_units: float) -> float:
+	if fill_units >= float(CAPACITY) - 0.0001:
+		return 0.0
+	return _cached_internal_boundary_curve_depth
 
 
 func _get_liquid_boundary_curve_offset(
@@ -4570,6 +4592,8 @@ func _build_cached_liquid_band_base(
 	is_surface: bool
 ) -> Array[Dictionary]:
 	var top_curve_depth: float = _get_liquid_boundary_curve_depth(top_units)
+	if not is_surface:
+		top_curve_depth = _get_internal_liquid_boundary_curve_depth(top_units)
 	var top_channel_weight: float = _get_pouring_boundary_weight(top_units)
 	var top_wall_clearance: float = _get_pouring_boundary_clearance(top_units)
 	var top_offset: float = _get_cached_boundary_offset(
@@ -4609,7 +4633,7 @@ func _build_cached_liquid_band_base(
 	)
 
 	if bottom_units > 0.0001 and not clipped_polygons.is_empty():
-		var bottom_curve_depth: float = _get_liquid_boundary_curve_depth(bottom_units)
+		var bottom_curve_depth: float = _get_internal_liquid_boundary_curve_depth(bottom_units)
 		var bottom_channel_weight: float = _get_pouring_boundary_weight(bottom_units)
 		var bottom_wall_clearance: float = _get_pouring_boundary_clearance(bottom_units)
 		var bottom_offset: float = _get_cached_boundary_offset(
