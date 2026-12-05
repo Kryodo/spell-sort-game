@@ -3918,17 +3918,6 @@ func _append_precomputed_active_liquid_body_polygon(
 		+ absf(surface_tangent.y) * rect.size.y * 0.5
 		+ 8.0
 	)
-	var boundary_tangent_range: Vector2 = band.get(
-		"surface_boundary_tangent_range",
-		Vector2.ZERO
-	)
-	var boundary_tangent_midpoint: float = (
-		boundary_tangent_range.x + boundary_tangent_range.y
-	) * 0.5
-	var boundary_tangent_half_span: float = maxf(
-		1.0,
-		(boundary_tangent_range.y - boundary_tangent_range.x) * 0.5
-	)
 
 	var vertex_offset: int = _mesh_vertices.size()
 	for point_index in range(polygon.size()):
@@ -3938,10 +3927,6 @@ func _append_precomputed_active_liquid_body_polygon(
 
 		var tangent_distance: float = (point - gravity_center).dot(surface_tangent)
 		var curve_position: float = tangent_distance / maxf(1.0, tangent_span)
-		if boundary_tangent_range.y - boundary_tangent_range.x > 1.0:
-			curve_position = (
-				tangent_distance - boundary_tangent_midpoint
-			) / boundary_tangent_half_span
 		var expected_boundary_offset: float = boundary_offset + _get_liquid_boundary_curve_offset(
 			curve_position,
 			curve_depth
@@ -4010,7 +3995,6 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	var normal: Vector2 = band["surface_normal"]
 	var radius_x: float = float(band["surface_radius_x"])
 	var radius_y: float = float(band["surface_depth"])
-	var curve_depth: float = float(band["surface_curve_depth"])
 	if radius_x <= 4.0 or radius_y <= 0.0:
 		return
 
@@ -4019,26 +4003,10 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 	var surface_polygon := PackedVector2Array()
 	for sample_index in range(LIQUID_SURFACE_SAMPLES):
 		var angle: float = TAU * float(sample_index) / float(LIQUID_SURFACE_SAMPLES)
-		var normalized_x: float = cos(angle)
-		var rear_translation: float = -curve_depth
-		var front_profile_offset: float = (
-			_get_liquid_boundary_curve_offset(normalized_x, curve_depth)
-			- curve_depth
-		)
-		# sin(angle) >= 0 is the visible front half. Only that edge receives
-		# the shared U-profile; the rear stays a true oval, rigidly translated
-		# to the same endpoints instead of being bent into a Pringle shape.
-		var surface_normal_offset: float = (
-			sin(angle) * radius_y + rear_translation
-		)
-		if sin(angle) >= 0.0:
-			# The visible front edge is the shared U-profile itself. Do not add
-			# the ellipse's vertical arc on top of that contour.
-			surface_normal_offset = front_profile_offset
 		surface_polygon.append(
 			centre
-			+ tangent * (normalized_x * radius_x)
-			+ normal * surface_normal_offset
+			+ tangent * (cos(angle) * radius_x)
+			+ normal * (sin(angle) * radius_y)
 		)
 
 	var clipped_surfaces: Array = Geometry2D.intersect_polygons(
@@ -4087,28 +4055,15 @@ func _append_precomputed_surface(band: Dictionary, pour_effect_enabled: bool = f
 		var t: float = float(sample_index) / float(half_samples)
 		var rear_angle: float = PI + PI * t
 		var front_angle: float = PI * t
-		var rear_normalized_x: float = cos(rear_angle)
-		var front_normalized_x: float = cos(front_angle)
-		var rear_profile_offset: float = -curve_depth
-		var front_profile_offset: float = (
-			_get_liquid_boundary_curve_offset(
-				front_normalized_x,
-				curve_depth
-			)
-			- curve_depth
-		)
 		rear_edge.append(
 			centre
-			+ tangent * (rear_normalized_x * radius_x)
-			+ normal * (
-				sin(rear_angle) * radius_y
-				+ rear_profile_offset
-			)
+			+ tangent * (cos(rear_angle) * radius_x)
+			+ normal * (sin(rear_angle) * radius_y)
 		)
 		front_edge.append(
 			centre
-			+ tangent * (front_normalized_x * radius_x)
-			+ normal * front_profile_offset
+			+ tangent * (cos(front_angle) * radius_x)
+			+ normal * (sin(front_angle) * radius_y)
 		)
 
 	var liquid_alpha: float = float(band["liquid_alpha"])
@@ -4636,7 +4591,9 @@ func _build_cached_liquid_band_base(
 	liquid_color: Color,
 	is_surface: bool
 ) -> Array[Dictionary]:
-	var top_curve_depth: float = _get_internal_liquid_boundary_curve_depth(top_units)
+	var top_curve_depth: float = _get_liquid_boundary_curve_depth(top_units)
+	if not is_surface:
+		top_curve_depth = _get_internal_liquid_boundary_curve_depth(top_units)
 	var top_channel_weight: float = _get_pouring_boundary_weight(top_units)
 	var top_wall_clearance: float = _get_pouring_boundary_clearance(top_units)
 	var top_offset: float = _get_cached_boundary_offset(
@@ -4649,7 +4606,8 @@ func _build_cached_liquid_band_base(
 	)
 	var top_boundary_tangent_range := Vector2.ZERO
 	if (
-		top_curve_depth > 0.001
+		not is_surface
+		and top_curve_depth > 0.001
 		and top_channel_weight <= 0.001
 		and top_wall_clearance <= 0.001
 	):
@@ -4741,14 +4699,12 @@ func _build_cached_liquid_band_base(
 	var centre: Vector2 = frame["centre"]
 	var normal: Vector2 = frame["normal"]
 	var tangent: Vector2 = frame["tangent"]
-	var tangent_range: Vector2 = top_boundary_tangent_range
-	if tangent_range.y - tangent_range.x <= 1.0:
-		tangent_range = _get_surface_tangent_range(
-			chamber_polygon,
-			frame,
-			top_offset,
-			top_curve_depth
-		)
+	var tangent_range: Vector2 = _get_surface_tangent_range(
+		chamber_polygon,
+		frame,
+		top_offset,
+		top_curve_depth
+	)
 	var surface_radius_x: float = maxf(
 		0.0,
 		(tangent_range.y - tangent_range.x) * 0.5
@@ -4796,7 +4752,6 @@ func _build_cached_liquid_band_base(
 			"surface_radius_x": surface_radius_x,
 			"surface_boundary_offset": top_offset,
 			"surface_curve_depth": top_curve_depth,
-			"surface_boundary_tangent_range": top_boundary_tangent_range,
 			"surface_depth": clampf(rect.size.y * 0.032, 5.0, 10.0),
 			"is_surface": is_surface and piece_index == 0,
 			"is_top_essence": is_surface
