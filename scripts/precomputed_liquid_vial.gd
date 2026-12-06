@@ -24,9 +24,9 @@ const LIQUID_WALL_INSET_PIXELS := 4.5
 # reflection visible through the remaining glass.
 const LIQUID_FOOT_GLASS_INSET_PIXELS := 10.0
 
-# The broader outer foot uses a shallower inner contact curve. Preserve the
-# previous meniscus depth while lengthening the handles for a softer transition.
-const LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO := 0.68
+# The inner liquid contact keeps its own gentle curve depth, independent
+# of the flatter outer foot profile. Longer handles soften the wall transition.
+const LIQUID_INNER_FLOOR_CURVE_DEPTH_PIXELS := 2.55
 const LIQUID_INNER_FLOOR_HANDLE_RATIO := 0.42
 
 # Internal colour separators use a quarter of the authored lower-glass rise
@@ -116,13 +116,13 @@ const BOTTLE_LEFT_WALL_BEZIER_SEGMENTS := [
 	[Vector2(58.0, 56.0), Vector2(58.0, 65.0), Vector2(55.0, 71.0), Vector2(48.0, 78.0)],
 	[Vector2(48.0, 78.0), Vector2(37.0, 87.0), Vector2(27.0, 97.0), Vector2(27.0, 113.0)],
 	[Vector2(27.0, 113.0), Vector2(25.0, 146.0), Vector2(25.0, 280.0), Vector2(28.0, 306.0)],
-	[Vector2(28.0, 306.0), Vector2(30.0, 327.0), Vector2(38.0, 339.0), Vector2(52.0, 344.0)]
+	[Vector2(28.0, 306.0), Vector2(30.0, 327.0), Vector2(38.0, 341.0), Vector2(52.0, 344.0)]
 ]
 
 const BOTTLE_FLOOR_BEZIER_SEGMENT := [
 	Vector2(52.0, 344.0),
-	Vector2(66.0, 349.0),
-	Vector2(94.0, 349.0),
+	Vector2(66.0, 347.0),
+	Vector2(94.0, 347.0),
 	Vector2(108.0, 344.0)
 ]
 
@@ -855,7 +855,7 @@ func _build_bottle_inner_floor_curve_segments() -> Array:
 	var centre := Vector2(
 		BOTTLE_PROFILE_CENTRE_X,
 		(left_endpoint.y + right_endpoint.y) * 0.5
-			+ authored_floor_rise * LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO
+			+ LIQUID_INNER_FLOOR_CURVE_DEPTH_PIXELS
 	)
 	var half_span: float = (right_endpoint.x - left_endpoint.x) * 0.5
 	var handle_length: float = maxf(
