@@ -20,18 +20,18 @@ const LIQUID_SURFACE_COLUMNS := 64
 
 const LIQUID_WALL_INSET_PIXELS := 4.5
 
-# Keep a narrow glass-foot strip between the liquid and the outer base;
-# the original base reflection remains visible in this reserved area.
-const LIQUID_FOOT_GLASS_INSET_PIXELS := 14.0
+# Keep a narrow glass-foot strip below the liquid, with the original base
+# reflection visible through the remaining glass.
+const LIQUID_FOOT_GLASS_INSET_PIXELS := 10.0
 
-# The inner floor follows most of the authored foot's rise with a broad,
-# tangent-matched basin and a gradual transition into both side walls.
-const LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO := 0.85
-const LIQUID_INNER_FLOOR_HANDLE_RATIO := 0.34
+# The broader outer foot uses a shallower inner contact curve. Preserve the
+# previous meniscus depth while lengthening the handles for a softer transition.
+const LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO := 0.68
+const LIQUID_INNER_FLOOR_HANDLE_RATIO := 0.42
 
 # Internal colour separators use a quarter of the authored lower-glass rise
 # as their U-curve depth. The actual top meniscus keeps its separate depth.
-const LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO := 0.25
+const LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO := 0.2455
 
 const LIQUID_BAND_OVERLAP_PIXELS := 1.2
 
@@ -116,14 +116,14 @@ const BOTTLE_LEFT_WALL_BEZIER_SEGMENTS := [
 	[Vector2(58.0, 56.0), Vector2(58.0, 65.0), Vector2(55.0, 71.0), Vector2(48.0, 78.0)],
 	[Vector2(48.0, 78.0), Vector2(37.0, 87.0), Vector2(27.0, 97.0), Vector2(27.0, 113.0)],
 	[Vector2(27.0, 113.0), Vector2(25.0, 146.0), Vector2(25.0, 280.0), Vector2(28.0, 306.0)],
-	[Vector2(28.0, 306.0), Vector2(30.0, 327.0), Vector2(40.0, 339.0), Vector2(56.0, 344.0)]
+	[Vector2(28.0, 306.0), Vector2(30.0, 327.0), Vector2(38.0, 339.0), Vector2(52.0, 344.0)]
 ]
 
 const BOTTLE_FLOOR_BEZIER_SEGMENT := [
-	Vector2(56.0, 344.0),
-	Vector2(68.0, 348.0),
-	Vector2(92.0, 348.0),
-	Vector2(104.0, 344.0)
+	Vector2(52.0, 344.0),
+	Vector2(66.0, 349.0),
+	Vector2(94.0, 349.0),
+	Vector2(108.0, 344.0)
 ]
 
 const BOTTLE_BODY_TOP_RATIO := BOTTLE_PROFILE_TOP_Y / BOTTLE_PROFILE_ART_HEIGHT
@@ -796,7 +796,7 @@ func _get_bottle_left_wall_point_at_y(source_y: float) -> Vector2:
 				else:
 					high_t = mid_t
 			return _evaluate_bottle_profile_bezier(segment, (low_t + high_t) * 0.5)
-	return Vector2(56.0, BOTTLE_PROFILE_BOTTOM_Y)
+	return Vector2(52.0, BOTTLE_PROFILE_BOTTOM_Y)
 
 
 
