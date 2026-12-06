@@ -40,6 +40,7 @@ func _add_minimal_vial(
 		# artwork and suppress its separate far-base reflection pass.
 		vial.call("set_vial_art", DEBUG_NO_REFLECTION_VIAL_ART)
 		vial.call("set_debug_no_reflections", true)
+		vial.call("set_debug_separator_guides", true)
 	add_child(vial)
 	bottle_nodes.append(vial)
 	slot_positions.append(position_value)
@@ -79,9 +80,9 @@ func _refresh_hud() -> void:
 		if is_instance_valid(_chapter_label):
 			_chapter_label.text = "DEBUG  ·  NO GLASS REFLECTIONS"
 		if is_instance_valid(_experiment_title):
-			_experiment_title.text = "SAME LIQUID GEOMETRY  ·  REFLECTIONS REMOVED"
+			_experiment_title.text = "CYAN = CHAMBER LIMIT  ·  GOLD = LIQUID BAND EDGES"
 		if is_instance_valid(level_label):
-			level_label.text = "VERTICAL WALL / LIQUID CLEARANCE STUDY"
+			level_label.text = "REFLECTIONS REMOVED  ·  SEPARATOR CURVES SHOWN"
 		return
 	if is_instance_valid(_chapter_label):
 		_chapter_label.text = "PRECOMPUTED MESH  ·  SHADER SURFACE EXPERIMENT"
