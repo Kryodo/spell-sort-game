@@ -20,6 +20,10 @@ const LIQUID_SURFACE_COLUMNS := 64
 
 const LIQUID_WALL_INSET_PIXELS := 4.5
 
+# Additional side-only clearance for the precomputed chamber. It tapers to
+# zero at the lower wall-to-foot transition so the bottom contour is untouched.
+const LIQUID_SIDE_WALL_INSET_EXTRA_PIXELS := 1.5
+
 # Keep a narrow glass-foot strip between the liquid and the outer base;
 # the original base reflection remains visible in this reserved area.
 const LIQUID_FOOT_GLASS_INSET_PIXELS := 14.0
@@ -2169,8 +2173,16 @@ func _build_liquid_chamber_polygon(
 			_window_bottom_ratio
 		)
 		var bounds: Vector2 = _window_bounds_at(y_ratio)
-		var left_x: float = rect.position.x + rect.size.x * bounds.x
-		var right_x: float = rect.position.x + rect.size.x * bounds.y
+		var lower_transition_weight: float = 1.0 - smoothstep(0.90, 1.0, t)
+		var side_inset: float = (
+			LIQUID_SIDE_WALL_INSET_EXTRA_PIXELS * lower_transition_weight
+		)
+		var left_x: float = (
+			rect.position.x + rect.size.x * bounds.x + side_inset
+		)
+		var right_x: float = (
+			rect.position.x + rect.size.x * bounds.y - side_inset
+		)
 		left_wall.append(Vector2(left_x, y))
 		right_wall.append(Vector2(right_x, y))
 
