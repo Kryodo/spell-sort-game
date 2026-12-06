@@ -20,14 +20,14 @@ const LIQUID_SURFACE_COLUMNS := 64
 
 const LIQUID_WALL_INSET_PIXELS := 4.5
 
-# This art-space inset fixes the inner-floor contact points at both wall
-# joins, leaving the base reflection clear; side-wall clearance stays separate.
-const LIQUID_FOOT_GLASS_INSET_PIXELS := 24.0
+# Keep a narrow glass-foot strip between the liquid and the outer base;
+# the original base reflection remains visible in this reserved area.
+const LIQUID_FOOT_GLASS_INSET_PIXELS := 14.0
 
-# The inner contact contour uses a shallower, tangent-matched basin instead
-# of the tighter curvature produced by offsetting the outer Bezier by its normal.
-const LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO := 0.50
-const LIQUID_INNER_FLOOR_HANDLE_RATIO := 0.26
+# The inner floor follows most of the authored foot's rise with a broad,
+# tangent-matched basin and a gradual transition into both side walls.
+const LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO := 0.85
+const LIQUID_INNER_FLOOR_HANDLE_RATIO := 0.34
 
 # Internal colour separators use a quarter of the authored lower-glass rise
 # as their U-curve depth. The actual top meniscus keeps its separate depth.
