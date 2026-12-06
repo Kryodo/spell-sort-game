@@ -7,16 +7,48 @@
       <stop offset=".72" stop-color="#0a1d3d" stop-opacity=".16"/>
       <stop offset="1" stop-color="#1b4c7a" stop-opacity=".34"/>
     </linearGradient>
-    <linearGradient id="rimGlass" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#92e2ff" stop-opacity=".70"/>
-      <stop offset=".30" stop-color="#377cb6" stop-opacity=".58"/>
-      <stop offset=".62" stop-color="#0c2448" stop-opacity=".95"/>
-      <stop offset="1" stop-color="#5caee3" stop-opacity=".62"/>
+    <linearGradient id="leftEdge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#69cfff" stop-opacity=".92"/>
+      <stop offset=".22" stop-color="#4ca9f0" stop-opacity=".72"/>
+      <stop offset=".58" stop-color="#2868b5" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#17406f" stop-opacity=".06"/>
     </linearGradient>
+    <linearGradient id="rightEdge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0d2b52" stop-opacity=".08"/>
+      <stop offset=".42" stop-color="#347fc0" stop-opacity=".38"/>
+      <stop offset=".82" stop-color="#65b7ed" stop-opacity=".74"/>
+      <stop offset="1" stop-color="#9be3ff" stop-opacity=".86"/>
+    </linearGradient>
+    <linearGradient id="rimGlass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#92e2ff" stop-opacity=".88"/>
+      <stop offset=".30" stop-color="#377cb6" stop-opacity=".72"/>
+      <stop offset=".62" stop-color="#0c2448" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#5caee3" stop-opacity=".78"/>
+    </linearGradient>
+    <linearGradient id="edgeContour" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6acfff" stop-opacity=".95"/>
+      <stop offset=".18" stop-color="#478ed0" stop-opacity=".74"/>
+      <stop offset=".50" stop-color="#183d6b" stop-opacity=".26"/>
+      <stop offset=".82" stop-color="#4e9bd7" stop-opacity=".68"/>
+      <stop offset="1" stop-color="#a0e9ff" stop-opacity=".92"/>
+    </linearGradient>
+    <clipPath id="bottleClip">
+      <path d="M59 20
+        C59 32 58 47 58 56
+        C58 65 55 71 48 78
+        C37 87 27 97 27 113
+        C25 146 25 280 28 306
+        C30 327 38 339 50 344
+        C63 349 97 349 110 344
+        C122 339 130 327 132 306
+        C135 280 135 146 133 113
+        C133 97 123 87 112 78
+        C105 71 102 65 102 56
+        C102 47 101 32 101 20 Z"/>
+    </clipPath>
   </defs>
 
-  <!-- Reflection-free diagnostic body: same 160x365 silhouette and tint,
-       with all interior wall, shoulder, neck and base reflections removed. -->
+  <!-- The glass tint stays low in the centre so the liquid remains readable. -->
   <path d="M59 20
     C59 32 58 47 58 56
     C58 65 55 71 48 78
@@ -31,7 +63,9 @@
     C102 47 101 32 101 20 Z"
     fill="url(#bodyTint)"/>
 
-  <!-- Keep only a neutral silhouette contour; no reflective edge streaks. -->
+
+
+  <!-- Main contour: layered glow below a restrained crisp glass edge. -->
   <path d="M59 20
     C59 32 58 47 58 56
     C58 65 55 71 48 78
@@ -44,18 +78,28 @@
     C133 97 123 87 112 78
     C105 71 102 65 102 56
     C102 47 101 32 101 20 Z"
-    fill="none" stroke="#397da7" stroke-opacity=".82" stroke-width="3.3"
+    fill="none" stroke="url(#edgeContour)" stroke-width="3.3"
     stroke-linejoin="round"/>
 
-  <!-- Retain the mouth structure so the vessel remains easy to orient. -->
+
+  <!-- Glass mouth, viewed slightly from above. -->
   <path d="M52 23
     C52 16 62 12 80 12
     C98 12 108 16 108 23
     C108 31 98 35 80 35
     C62 35 52 31 52 23 Z"
-    fill="url(#rimGlass)" stroke="#82d8ff" stroke-opacity=".55" stroke-width="1.5"/>
+    fill="url(#rimGlass)" stroke="#82d8ff" stroke-opacity=".75" stroke-width="1.5"/>
   <ellipse cx="80" cy="23" rx="21.4" ry="6.2"
-    fill="#061329" stroke="#6fc7f5" stroke-opacity=".55" stroke-width="1.15"/>
+    fill="#061329" stroke="#6fc7f5" stroke-opacity=".72" stroke-width="1.15"/>
   <ellipse cx="80" cy="22.5" rx="17.3" ry="3.7"
-    fill="#020817" stroke="#163b68" stroke-opacity=".70" stroke-width=".8"/>
+    fill="#020817" stroke="#163b68" stroke-opacity=".85" stroke-width=".8"/>
+  <path d="M56 28 C65 34 95 34 104 28"
+    fill="none" stroke="#4d9dd7" stroke-opacity=".70" stroke-width="1.1" stroke-linecap="round"/>
+  <path d="M61 34 C61 45 60 54 60 62
+    C60 70 56 76 49 82"
+    fill="none" stroke="#9ce7ff" stroke-opacity=".40" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M99 34 C99 45 100 54 100 62
+    C100 70 104 76 111 82"
+    fill="none" stroke="#4e95cb" stroke-opacity=".48" stroke-width="1.25" stroke-linecap="round"/>
+
 </svg>
