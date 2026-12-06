@@ -20,8 +20,8 @@ const LIQUID_SURFACE_COLUMNS := 64
 
 const LIQUID_WALL_INSET_PIXELS := 4.5
 
-# The inner floor retains this clearance from the authored outer foot,
-# protecting the base reflection independently from side-wall clearance.
+# This art-space inset fixes the inner-floor contact points at both wall
+# joins, leaving the base reflection clear; side-wall clearance stays separate.
 const LIQUID_FOOT_GLASS_INSET_PIXELS := 24.0
 
 # The inner contact contour uses a shallower, tangent-matched basin instead
