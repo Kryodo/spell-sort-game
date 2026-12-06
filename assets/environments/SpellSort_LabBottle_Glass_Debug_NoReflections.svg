@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="365" viewBox="0 0 160 365">
+  <defs>
+    <linearGradient id="bodyTint" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#164b7d" stop-opacity=".42"/>
+      <stop offset=".13" stop-color="#17365f" stop-opacity=".26"/>
+      <stop offset=".42" stop-color="#08172e" stop-opacity=".08"/>
+      <stop offset=".72" stop-color="#0a1d3d" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#1b4c7a" stop-opacity=".34"/>
+    </linearGradient>
+    <linearGradient id="rimGlass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#92e2ff" stop-opacity=".70"/>
+      <stop offset=".30" stop-color="#377cb6" stop-opacity=".58"/>
+      <stop offset=".62" stop-color="#0c2448" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#5caee3" stop-opacity=".62"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Reflection-free diagnostic body: same 160x365 silhouette and tint,
+       with all interior wall, shoulder, neck and base reflections removed. -->
+  <path d="M59 20
+    C59 32 58 47 58 56
+    C58 65 55 71 48 78
+    C37 87 27 97 27 113
+    C25 146 25 280 28 306
+    C30 327 40 339 56 344
+    C68 348 92 348 104 344
+    C120 339 130 327 132 306
+    C135 280 135 146 133 113
+    C133 97 123 87 112 78
+    C105 71 102 65 102 56
+    C102 47 101 32 101 20 Z"
+    fill="url(#bodyTint)"/>
+
+  <!-- Keep only a neutral silhouette contour; no reflective edge streaks. -->
+  <path d="M59 20
+    C59 32 58 47 58 56
+    C58 65 55 71 48 78
+    C37 87 27 97 27 113
+    C25 146 25 280 28 306
+    C30 327 40 339 56 344
+    C68 348 92 348 104 344
+    C120 339 130 327 132 306
+    C135 280 135 146 133 113
+    C133 97 123 87 112 78
+    C105 71 102 65 102 56
+    C102 47 101 32 101 20 Z"
+    fill="none" stroke="#397da7" stroke-opacity=".82" stroke-width="3.3"
+    stroke-linejoin="round"/>
+
+  <!-- Retain the mouth structure so the vessel remains easy to orient. -->
+  <path d="M52 23
+    C52 16 62 12 80 12
+    C98 12 108 16 108 23
+    C108 31 98 35 80 35
+    C62 35 52 31 52 23 Z"
+    fill="url(#rimGlass)" stroke="#82d8ff" stroke-opacity=".55" stroke-width="1.5"/>
+  <ellipse cx="80" cy="23" rx="21.4" ry="6.2"
+    fill="#061329" stroke="#6fc7f5" stroke-opacity=".55" stroke-width="1.15"/>
+  <ellipse cx="80" cy="22.5" rx="17.3" ry="3.7"
+    fill="#020817" stroke="#163b68" stroke-opacity=".70" stroke-width=".8"/>
+</svg>
