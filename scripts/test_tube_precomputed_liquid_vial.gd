@@ -437,6 +437,66 @@ var _active_surface_solver_context: Dictionary = {}
 
 
 
+class LiquidBoundaryDebugOverlay extends Control:
+	var _bottle: Control
+
+	func configure(bottle: Control) -> void:
+		_bottle = bottle
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		z_index = 5
+		z_as_relative = true
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		queue_redraw()
+
+	func _draw() -> void:
+		if not is_instance_valid(_bottle):
+			return
+
+		# Cyan traces the exact inset chamber polygon used to clip the liquid.
+		var chamber: PackedVector2Array = _bottle.get("_cached_chamber_polygon")
+		if chamber.size() >= 3:
+			var chamber_outline := chamber.duplicate()
+			chamber_outline.append(chamber[0])
+			draw_polyline(
+				chamber_outline,
+				Color(0.10, 0.96, 0.88, 0.96),
+				1.35,
+				true
+			)
+
+		# Gold traces every actual clipped liquid-band polygon, making all
+		# colour separators and their side/floor contacts visible for diagnosis.
+		var bands: Array = _bottle.get("_cached_liquid_bands")
+		for band_value in bands:
+			if not band_value is Dictionary:
+				continue
+			var band: Dictionary = band_value
+			var polygon: PackedVector2Array = band.get(
+				"polygon",
+				PackedVector2Array()
+			)
+			if polygon.size() < 3:
+				continue
+			var band_outline := polygon.duplicate()
+			band_outline.append(polygon[0])
+			draw_polyline(
+				band_outline,
+				Color(0.015, 0.045, 0.075, 0.92),
+				3.0,
+				true
+			)
+			draw_polyline(
+				band_outline,
+				Color(1.0, 0.84, 0.24, 0.98),
+				1.25,
+				true
+			)
+
+
+var _debug_boundary_overlay: LiquidBoundaryDebugOverlay
+var _debug_separator_guides_enabled: bool = false
+
+
 func _ready() -> void:
 	super._ready()
 
@@ -473,12 +533,27 @@ func _ready() -> void:
 	add_child(_active_liquid_mesh_layer)
 	move_child(_active_liquid_mesh_layer, 2)
 
+	_debug_boundary_overlay = LiquidBoundaryDebugOverlay.new()
+	_debug_boundary_overlay.name = "DebugLiquidBoundaryGuides"
+	add_child(_debug_boundary_overlay)
+	_debug_boundary_overlay.configure(self)
+	_debug_boundary_overlay.visible = _debug_separator_guides_enabled
+
 	_update_liquid_mesh_transform()
+
+
+func set_debug_separator_guides(enabled: bool) -> void:
+	_debug_separator_guides_enabled = enabled
+	if is_instance_valid(_debug_boundary_overlay):
+		_debug_boundary_overlay.visible = enabled
+		_debug_boundary_overlay.queue_redraw()
 
 
 func _invalidate_liquid_geometry() -> void:
 	_precomputed_mesh_dirty = true
 	super._invalidate_liquid_geometry()
+	if is_instance_valid(_debug_boundary_overlay):
+		_debug_boundary_overlay.queue_redraw()
 
 
 func _on_vial_resized() -> void:
@@ -1230,6 +1305,8 @@ func _draw_liquid(_rect: Rect2) -> void:
 		_rebuild_precomputed_liquid_mesh(rect)
 
 	_update_liquid_mesh_transform()
+	if is_instance_valid(_debug_boundary_overlay):
+		_debug_boundary_overlay.queue_redraw()
 	if _cached_liquid_bands.is_empty():
 		return
 
@@ -1936,3 +2013,9 @@ func _update_liquid_mesh_transform() -> void:
 		_active_liquid_mesh_layer.position = mesh_position
 		_active_liquid_mesh_layer.rotation = _tilt
 		_active_liquid_mesh_layer.scale = Vector2(_draw_scale, _draw_scale)
+
+	if is_instance_valid(_debug_boundary_overlay):
+		_debug_boundary_overlay.position = mesh_position
+		_debug_boundary_overlay.rotation = _tilt
+		_debug_boundary_overlay.scale = Vector2(_draw_scale, _draw_scale)
+		_debug_boundary_overlay.size = size
