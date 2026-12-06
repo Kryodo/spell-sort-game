@@ -6,12 +6,7 @@ extends "res://scripts/test_tube_sorting_board.gd"
 const TestTubePrecomputedLiquidVialScript = preload(
 	"res://scripts/test_tube_precomputed_liquid_vial.gd"
 )
-const DEBUG_NO_REFLECTION_VIAL_ART: Texture2D = preload(
-	"res://assets/environments/SpellSort_LabBottle_Glass_Debug_NoReflections.svg"
-)
 const LIQUID_TEST_VIAL_SOURCE_SIZE := Vector2(160.0, 365.0)
-
-@export var debug_no_reflection_artwork: bool = false
 
 
 func _add_minimal_vial(
@@ -35,12 +30,6 @@ func _add_minimal_vial(
 		PALETTE,
 		vial_contents
 	)
-	if debug_no_reflection_artwork:
-		# Keep the same chamber profile and liquid renderer; replace only the
-		# artwork and suppress its separate far-base reflection pass.
-		vial.call("set_vial_art", DEBUG_NO_REFLECTION_VIAL_ART)
-		vial.call("set_debug_no_reflections", true)
-		vial.call("set_debug_separator_guides", true)
 	add_child(vial)
 	bottle_nodes.append(vial)
 	slot_positions.append(position_value)
@@ -76,14 +65,6 @@ func _add_minimal_vial(
 
 func _refresh_hud() -> void:
 	super._refresh_hud()
-	if debug_no_reflection_artwork:
-		if is_instance_valid(_chapter_label):
-			_chapter_label.text = "DEBUG  ·  NO GLASS REFLECTIONS"
-		if is_instance_valid(_experiment_title):
-			_experiment_title.text = "CYAN = CHAMBER LIMIT  ·  GOLD = LIQUID BAND EDGES"
-		if is_instance_valid(level_label):
-			level_label.text = "REFLECTIONS REMOVED  ·  SEPARATOR CURVES SHOWN"
-		return
 	if is_instance_valid(_chapter_label):
 		_chapter_label.text = "PRECOMPUTED MESH  ·  SHADER SURFACE EXPERIMENT"
 	if is_instance_valid(_experiment_title):
