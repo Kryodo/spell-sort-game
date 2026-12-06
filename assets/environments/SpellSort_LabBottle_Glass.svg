@@ -38,10 +38,9 @@
     </linearGradient>
     <linearGradient id="baseReflection" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#1b4778" stop-opacity="0"/>
-      <stop offset=".24" stop-color="#4288c1" stop-opacity=".12"/>
-      <stop offset=".58" stop-color="#8edfff" stop-opacity=".25"/>
-      <stop offset=".82" stop-color="#b5edff" stop-opacity=".30"/>
-      <stop offset="1" stop-color="#244b70" stop-opacity=".10"/>
+      <stop offset=".34" stop-color="#4288c1" stop-opacity=".16"/>
+      <stop offset=".72" stop-color="#8edfff" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#315f91" stop-opacity=".05"/>
     </linearGradient>
     <linearGradient id="neckFrontGlint" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#a8eaff" stop-opacity="0"/>
@@ -163,8 +162,8 @@
       fill="url(#baseReflection)"/>
 
     <path d="M38 308
-      C47 320 61 325 80 326
-      C99 325 113 320 122 308
+      C47 326 61 336 80 338
+      C99 336 113 326 122 308
       C117 330 102 342 80 345
       C58 342 43 330 38 308 Z"
       fill="url(#baseReflection)" opacity=".94"/>
