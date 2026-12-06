@@ -168,6 +168,7 @@ var _artwork_transform: Control
 var _artwork_layer: VialArtworkLayer
 var _base_refraction_layer: BaseRefractionLayer
 var _pour_refraction_visible: bool = true
+var _debug_no_reflections: bool = false
 
 # Stable liquid body geometry is cached per vial and rebuilt only when its
 # contents, fill preview, artwork profile or control size changes.
@@ -284,6 +285,11 @@ func set_pour_refraction_visible(visible: bool) -> void:
 	_pour_refraction_visible = visible
 	if is_instance_valid(_base_refraction_layer):
 		_base_refraction_layer.queue_redraw()
+
+
+func set_debug_no_reflections(enabled: bool) -> void:
+	_debug_no_reflections = enabled
+	queue_redraw()
 
 
 func get_pouring_visual_weight() -> float:
@@ -2084,6 +2090,8 @@ func _draw_window_bubbles(rect: Rect2, visible_layers: int) -> void:
 
 
 func _draw_glass_back(rect: Rect2) -> void:
+	if _debug_no_reflections:
+		return
 	# Draw the far-base reflection before the liquid pass. The liquid then
 	# naturally occludes it wherever the chamber is filled.
 	draw_texture_rect(BASE_REFRACTION_ART, rect, false, Color.WHITE)
