@@ -31,7 +31,7 @@ const LIQUID_INNER_FLOOR_HANDLE_RATIO := 0.42
 
 # Internal colour separators use a quarter of the authored lower-glass rise
 # as their U-curve depth. The actual top meniscus keeps its separate depth.
-const LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO := 0.2455
+const LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO := 0.25466
 
 const LIQUID_BAND_OVERLAP_PIXELS := 1.2
 
