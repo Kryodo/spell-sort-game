@@ -82,12 +82,6 @@
         C105 71 102 65 102 56
         C102 47 101 32 101 20 Z"/>
     </clipPath>
-    <linearGradient id="footGlassThickness" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#173d68" stop-opacity=".025"/>
-      <stop offset=".28" stop-color="#4f9acb" stop-opacity=".075"/>
-      <stop offset=".68" stop-color="#9cdef8" stop-opacity=".16"/>
-      <stop offset="1" stop-color="#102c4d" stop-opacity=".30"/>
-    </linearGradient>
   </defs>
 
   <!-- The glass tint stays low in the centre so the liquid remains readable. -->
@@ -173,30 +167,6 @@
       C117 330 102 342 80 345
       C58 342 43 330 38 308 Z"
       fill="url(#baseReflection)" opacity=".94"/>
-
-    <!-- A translucent thickness band sits below the liquid's separate inner
-         floor contour, turning the reserved reflection clearance into glass. -->
-    <path d="M63.59 321.23
-      C67.64 322.58 75.73 322.73 80 322.73
-      C84.27 322.73 92.36 322.58 96.41 321.23
-      C98.30 328.50 101.20 338.00 104 344
-      C92 348 68 348 56 344
-      C58.80 338.00 61.70 328.50 63.59 321.23 Z"
-      fill="url(#footGlassThickness)"/>
-
-    <!-- Soft inner contact shade anchors the bottom liquid without forming
-         a hard extra separator line. -->
-    <path d="M63.59 321.23
-      C67.64 322.58 75.73 322.73 80 322.73
-      C84.27 322.73 92.36 322.58 96.41 321.23"
-      fill="none" stroke="#081a2e" stroke-opacity=".30"
-      stroke-width="1.8" stroke-linecap="round"/>
-
-    <!-- A low, broken glint suggests the rounded front bevel of thick glass. -->
-    <path d="M66.5 332.3 C71.0 335.0 75.4 336.2 80 336.2
-      C84.6 336.2 89.0 335.0 93.5 332.3"
-      fill="none" stroke="#b9eefe" stroke-opacity=".27"
-      stroke-width="1.5" stroke-linecap="round"/>
   </g>
 
   <!-- Main contour: layered glow below a restrained crisp glass edge. -->
