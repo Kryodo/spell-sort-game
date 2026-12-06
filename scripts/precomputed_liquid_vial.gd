@@ -100,6 +100,10 @@ var _scale_velocity: float = 0.0
 
 const DEFAULT_VIAL_ART: Texture2D = preload("res://assets/environments/SpellSort_LabBottle_Glass.svg")
 
+const DEBUG_NO_REFLECTION_VIAL_ART: Texture2D = preload(
+	"res://assets/environments/SpellSort_LabBottle_Glass_Debug_NoReflections.svg"
+)
+
 const BASE_REFRACTION_ART: Texture2D = preload("res://assets/environments/SpellSort_LabBottle_BaseRefraction.svg")
 
 # The 160x365 glass SVG path is the authoritative vessel silhouette.
@@ -211,6 +215,8 @@ const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 # The rest of the illustration remains on the vial's normal draw layer.
 
 var vial_art: Texture2D = DEFAULT_VIAL_ART
+
+var _debug_no_bottle_reflections: bool = false
 
 var _window_profile := PackedVector3Array()
 
@@ -996,6 +1002,8 @@ func _draw_glass_overlay() -> void:
 
 
 func _draw_glass_back(rect: Rect2) -> void:
+	if _debug_no_bottle_reflections:
+		return
 	# Draw the far-base reflection before the liquid pass. The liquid then
 	# naturally occludes it wherever the chamber is filled.
 	draw_texture_rect(BASE_REFRACTION_ART, rect, false, Color.WHITE)
@@ -1022,31 +1030,33 @@ func _draw_glass_front(rect: Rect2) -> void:
 
 	draw_polyline(left_edge, Color(0.83, 0.95, 0.98, 0.78), 2.8, true)
 	draw_polyline(right_edge, Color(0.42, 0.67, 0.76, 0.46), 2.2, true)
-	draw_polyline(left_reflection, Color(1.0, 1.0, 1.0, 0.36), 4.5, true)
-	draw_polyline(right_reflection, Color(0.67, 0.84, 0.91, 0.20), 3.0, true)
 
-	# Short bevel facets catch the light near the shoulders.
-	var facet_y: float = rect.position.y + rect.size.y * 0.23
-	var facet_left := PackedVector2Array([
-		Vector2(rect.position.x + rect.size.x * 0.18, facet_y - 5.0),
-		Vector2(rect.position.x + rect.size.x * 0.27, facet_y + 21.0),
-		Vector2(rect.position.x + rect.size.x * 0.34, facet_y + 28.0)
-	])
-	var facet_right := PackedVector2Array([
-		Vector2(rect.position.x + rect.size.x * 0.82, facet_y - 5.0),
-		Vector2(rect.position.x + rect.size.x * 0.73, facet_y + 21.0),
-		Vector2(rect.position.x + rect.size.x * 0.66, facet_y + 28.0)
-	])
-	draw_colored_polygon(facet_left, Color(0.94, 0.99, 1.0, 0.17))
-	draw_colored_polygon(facet_right, Color(0.52, 0.72, 0.79, 0.13))
+	if not _debug_no_bottle_reflections:
+		draw_polyline(left_reflection, Color(1.0, 1.0, 1.0, 0.36), 4.5, true)
+		draw_polyline(right_reflection, Color(0.67, 0.84, 0.91, 0.20), 3.0, true)
 
-	# The thicker bottom gives the glass a visible, dimensional foot.
-	var bottom_center := Vector2(rect.get_center().x, rect.position.y + rect.size.y * 0.975)
-	var bottom_rx: float = rect.size.x * _get_profile_at(0.96).y * 0.93
-	var outer_base := _ellipse_points(bottom_center, bottom_rx, 7.0, 32)
-	draw_colored_polygon(outer_base, Color(0.68, 0.85, 0.91, 0.30))
-	var base_highlight := _ellipse_points(bottom_center + Vector2(0.0, -1.5), bottom_rx * 0.78, 2.1, 32)
-	draw_polyline(_closed_points(base_highlight), Color(0.97, 1.0, 1.0, 0.52), 1.6, true)
+		# Short bevel facets catch the light near the shoulders.
+		var facet_y: float = rect.position.y + rect.size.y * 0.23
+		var facet_left := PackedVector2Array([
+			Vector2(rect.position.x + rect.size.x * 0.18, facet_y - 5.0),
+			Vector2(rect.position.x + rect.size.x * 0.27, facet_y + 21.0),
+			Vector2(rect.position.x + rect.size.x * 0.34, facet_y + 28.0)
+		])
+		var facet_right := PackedVector2Array([
+			Vector2(rect.position.x + rect.size.x * 0.82, facet_y - 5.0),
+			Vector2(rect.position.x + rect.size.x * 0.73, facet_y + 21.0),
+			Vector2(rect.position.x + rect.size.x * 0.66, facet_y + 28.0)
+		])
+		draw_colored_polygon(facet_left, Color(0.94, 0.99, 1.0, 0.17))
+		draw_colored_polygon(facet_right, Color(0.52, 0.72, 0.79, 0.13))
+
+		# The thicker bottom gives the glass a visible, dimensional foot.
+		var bottom_center := Vector2(rect.get_center().x, rect.position.y + rect.size.y * 0.975)
+		var bottom_rx: float = rect.size.x * _get_profile_at(0.96).y * 0.93
+		var outer_base := _ellipse_points(bottom_center, bottom_rx, 7.0, 32)
+		draw_colored_polygon(outer_base, Color(0.68, 0.85, 0.91, 0.30))
+		var base_highlight := _ellipse_points(bottom_center + Vector2(0.0, -1.5), bottom_rx * 0.78, 2.1, 32)
+		draw_polyline(_closed_points(base_highlight), Color(0.97, 1.0, 1.0, 0.52), 1.6, true)
 
 	_draw_open_mouth(rect)
 
@@ -1505,6 +1515,16 @@ func set_pouring_visual_weight(weight: float) -> void:
 	_pour_visual_weight = next_weight
 	_invalidate_liquid_geometry()
 
+
+
+func set_debug_no_bottle_reflections(enabled: bool) -> void:
+	if _debug_no_bottle_reflections == enabled:
+		return
+	_debug_no_bottle_reflections = enabled
+	set_vial_art(
+		DEBUG_NO_REFLECTION_VIAL_ART if enabled else DEFAULT_VIAL_ART
+	)
+	queue_redraw()
 
 
 func set_vial_art(texture: Texture2D) -> void:
