@@ -617,9 +617,8 @@ func get_liquid_surface_position_in_parent() -> Vector2:
 		_rebuild_cached_liquid_geometry(rect)
 	if _cached_liquid_bands.is_empty():
 		# An empty receiver has no cached liquid band yet. Use the same midpoint
-		# of the inset floor profile that defines the first visible liquid surface,
-		# rather than the old outer-glass bottom which makes the stream snap upward
-		# as soon as the first drop creates a liquid band.
+		# of the custom inner floor profile that defines the first visible liquid
+		# surface, avoiding a stream-position snap when the first drop appears.
 		var inner_floor_segments: Array = _build_bottle_inner_floor_curve_segments()
 		var empty_floor_point: Vector2 = _get_bottle_inner_floor_curve_point(
 			0.5,
@@ -2091,8 +2090,8 @@ func _build_liquid_foot_inset_clip_polygon(rect: Rect2) -> PackedVector2Array:
 	var left_extension: Vector2 = left_floor_point - left_tangent * margin
 	var right_extension: Vector2 = right_floor_point + right_tangent * margin
 
-	# This keeps the area above the offset floor. Tangent extensions let the
-	# new floor meet the existing side-wall inset without a flat-bottom cutoff.
+	# Keep the area above the custom inner floor. Its endpoint tangents
+	# match the lower wall profile, so the join stays smooth without a flat cutoff.
 	clip_polygon.append(Vector2(
 		rect.position.x - margin,
 		rect.position.y - margin
