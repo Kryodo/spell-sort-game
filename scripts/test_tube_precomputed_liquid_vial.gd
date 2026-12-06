@@ -445,7 +445,6 @@ class LiquidBoundaryDebugOverlay extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		z_index = 5
 		z_as_relative = true
-		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		queue_redraw()
 
 	func _draw() -> void:
@@ -468,7 +467,7 @@ class LiquidBoundaryDebugOverlay extends Control:
 		# colour separators and their side/floor contacts visible for diagnosis.
 		var bands: Array = _bottle.get("_cached_liquid_bands")
 		for band_value in bands:
-			if not band_value is Dictionary:
+			if not (band_value is Dictionary):
 				continue
 			var band: Dictionary = band_value
 			var polygon: PackedVector2Array = band.get(
