@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" uid="uid://bqvchhwr843ki" path="res://scripts/test_tube_precomputed_liquid_sorting_board.gd" id="1_board"]
+[ext_resource type="Script" path="res://scripts/precomputed_sorting_board_no_reflections.gd" id="1_board"]
 
 [node name="TestTubePrecomputedLiquidSortingBoardNoReflections" type="Control"]
 layout_mode = 3
@@ -11,4 +11,4 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_board")
 launch_track = "B"
-debug_no_reflection_artwork = true
+debug_no_bottle_reflections = true
