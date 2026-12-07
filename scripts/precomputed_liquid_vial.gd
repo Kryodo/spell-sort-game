@@ -186,6 +186,10 @@ const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 
 const LIQUID_FOOT_CORNER_SAMPLES := 8
 
+# Keep the wall join above the authored lower-foot turn so the corner
+# Bézier has a downward span instead of trying to turn across a flat chord.
+const LIQUID_FOOT_CORNER_RUNUP_PIXELS := 12.0
+
 # Optional experimental outlet-boundary taper (reference only).
 # It nudges internal colour interfaces toward the lower inner wall near the
 # mouth while pouring. The current layer-aware bottle tilt already gives each
@@ -2114,22 +2118,36 @@ func _build_liquid_corner_bezier_points(
 	start_tangent: Vector2,
 	end_tangent: Vector2
 ) -> PackedVector2Array:
-	# The sidewall and foot are parallel offsets of the same authored glass
-	# contour, but use different clearances. Bridge that small gap with a cubic
-	# whose endpoint handles follow the adjacent edges, so neither join kinks.
+	# The sidewall and foot use different glass clearances, so the join needs
+	# both a real vertical run and tangent-aligned handles. Clamp each handle
+	# to the forward projection of the chord to prevent a local reversal.
 	var corner_points := PackedVector2Array()
-	var chord_length: float = start_point.distance_to(end_point)
+	var chord: Vector2 = end_point - start_point
+	var chord_length: float = chord.length()
 	if chord_length <= 0.001:
 		return corner_points
 
+	var chord_direction: Vector2 = chord / chord_length
 	var start_direction: Vector2 = start_tangent.normalized()
 	var end_direction: Vector2 = end_tangent.normalized()
 	if start_direction.length_squared() <= 0.0001:
-		start_direction = (end_point - start_point).normalized()
+		start_direction = chord_direction
 	if end_direction.length_squared() <= 0.0001:
-		end_direction = (end_point - start_point).normalized()
+		end_direction = chord_direction
 
-	var handle_length: float = chord_length * 0.42
+	var start_projection: float = chord.dot(start_direction)
+	var end_projection: float = chord.dot(end_direction)
+	if start_projection <= 0.001:
+		start_direction = chord_direction
+		start_projection = chord_length
+	if end_projection <= 0.001:
+		end_direction = chord_direction
+		end_projection = chord_length
+
+	var handle_length: float = minf(
+		chord_length / 3.0,
+		minf(start_projection, end_projection)
+	)
 	var control_one: Vector2 = start_point + start_direction * handle_length
 	var control_two: Vector2 = end_point - end_direction * handle_length
 
@@ -2250,10 +2268,13 @@ func _build_liquid_chamber_polygon(
 			1.0
 		)
 
-	# End the straight-wall samples at the height of the inset foot endpoints.
-	# This leaves only the clearance difference to bridge, instead of carrying
-	# the sidewalls down into the outer glass foot and clipping them afterward.
-	var wall_end_y_art: float = minf(left_floor_start.y, right_floor_end.y)
+	# Keep the inset sidewalls vertical for another 12 source pixels above
+	# the foot endpoints. This places each join on the bottle's straight lower
+	# wall, giving the corner a downward diagonal chord instead of a flat span.
+	var wall_end_y_art: float = (
+		minf(left_floor_start.y, right_floor_end.y)
+		- LIQUID_FOOT_CORNER_RUNUP_PIXELS
+	)
 	var top_y: float = rect.position.y + rect.size.y * top_ratio
 	var wall_end_y: float = rect.position.y + wall_end_y_art * vertical_scale
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES + 1):
