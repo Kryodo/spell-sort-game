@@ -131,6 +131,13 @@ const BOTTLE_FLOOR_BEZIER_SEGMENT := [
 	Vector2(104.0, 344.0)
 ]
 
+const BOTTLE_RIGHT_LOWER_WALL_BEZIER_SEGMENT := [
+	Vector2(104.0, 344.0),
+	Vector2(120.0, 342.0),
+	Vector2(133.0, 332.0),
+	Vector2(135.0, 320.0)
+]
+
 const BOTTLE_BODY_TOP_RATIO := BOTTLE_PROFILE_TOP_Y / BOTTLE_PROFILE_ART_HEIGHT
 
 const BOTTLE_BODY_HEIGHT_RATIO := (
@@ -246,9 +253,11 @@ var _liquid_geometry_dirty: bool = true
 
 var _cached_chamber_polygon := PackedVector2Array()
 
-# Normalized samples of the exact custom inner-foot Bezier. Every liquid
-# boundary reuses this cached profile so layer separators match the bottom.
-var _cached_inner_foot_boundary_profile := PackedFloat32Array()
+# Normalized samples of the complete lower bottle contour (both lower
+# side transitions plus the central foot). Internal separators reuse it.
+var _cached_full_foot_boundary_profile := PackedFloat32Array()
+
+var _cached_full_foot_boundary_depth: float = 0.0
 
 var _cached_pour_wall_profile := PackedVector2Array()
 
@@ -886,6 +895,30 @@ func _build_bottle_inner_floor_curve_segments() -> Array:
 		right_endpoint
 	]
 	return [left_segment, right_segment]
+
+
+
+func _get_bottle_lower_foot_contour_point_at_x(source_x: float) -> Vector2:
+	# The complete lower silhouette is monotonic in X across these three
+	# authored Bezier segments, so a short bisection finds its exact point.
+	var segment: Array
+	if source_x <= 56.0:
+		segment = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4]
+	elif source_x <= 104.0:
+		segment = BOTTLE_FLOOR_BEZIER_SEGMENT
+	else:
+		segment = BOTTLE_RIGHT_LOWER_WALL_BEZIER_SEGMENT
+
+	var low_t: float = 0.0
+	var high_t: float = 1.0
+	for _iteration in range(16):
+		var mid_t: float = (low_t + high_t) * 0.5
+		var sample: Vector2 = _evaluate_bottle_profile_bezier(segment, mid_t)
+		if sample.x < source_x:
+			low_t = mid_t
+		else:
+			high_t = mid_t
+	return _evaluate_bottle_profile_bezier(segment, (low_t + high_t) * 0.5)
 
 
 
@@ -1545,7 +1578,8 @@ func set_vial_art(texture: Texture2D) -> void:
 func _build_inner_window_profile() -> void:
 	_window_profile.clear()
 	_cached_chamber_polygon = PackedVector2Array()
-	_cached_inner_foot_boundary_profile = PackedFloat32Array()
+	_cached_full_foot_boundary_profile = PackedFloat32Array()
+	_cached_full_foot_boundary_depth = 0.0
 	_cached_pour_wall_profile = PackedVector2Array()
 
 	# Use the new bottle's hand-authored silhouette instead of scanning the
@@ -2211,19 +2245,37 @@ func _build_liquid_chamber_polygon(
 		/ BOTTLE_PROFILE_ART_HEIGHT
 	)
 
-	# Build the separator profile from the same two Bezier segments that define
-	# the bottom liquid edge. Sampling is cached with the chamber geometry.
-	_cached_inner_foot_boundary_profile.resize(LIQUID_BOUNDARY_SAMPLES + 1)
+	# Build a full-width separator profile from the complete lower bottle
+	# outline: left lower wall, central glass foot, and right lower wall.
+	# The old profile sampled only the short central floor segment and stretched
+	# it across the whole vial, which made the separators look nearly flat.
+	var left_foot_start: Vector2 = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4][0]
+	var right_foot_end: Vector2 = BOTTLE_RIGHT_LOWER_WALL_BEZIER_SEGMENT[3]
+	var foot_side_y: float = (left_foot_start.y + right_foot_end.y) * 0.5
+	var foot_centre_y: float = _get_bottle_lower_foot_contour_point_at_x(
+		BOTTLE_PROFILE_CENTRE_X
+	).y
+	var full_foot_depth_art: float = maxf(0.001, foot_centre_y - foot_side_y)
+	_cached_full_foot_boundary_depth = (
+		full_foot_depth_art
+		* rect.size.y
+		/ BOTTLE_PROFILE_ART_HEIGHT
+	)
+	_cached_full_foot_boundary_profile.resize(LIQUID_BOUNDARY_SAMPLES + 1)
 	for profile_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
 		var profile_t: float = (
 			float(profile_index) / float(LIQUID_BOUNDARY_SAMPLES)
 		)
-		var profile_point: Vector2 = _get_bottle_inner_floor_curve_point(
-			profile_t,
-			inner_floor_segments
+		var profile_x: float = lerpf(
+			left_foot_start.x,
+			right_foot_end.x,
+			profile_t
 		)
-		_cached_inner_foot_boundary_profile[profile_index] = clampf(
-			(profile_point.y - inset_floor_start.y) / inner_floor_depth_art,
+		var profile_point: Vector2 = _get_bottle_lower_foot_contour_point_at_x(
+			profile_x
+		)
+		_cached_full_foot_boundary_profile[profile_index] = clampf(
+			(profile_point.y - foot_side_y) / full_foot_depth_art,
 			0.0,
 			1.0
 		)
@@ -2917,35 +2969,42 @@ func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
 func _get_internal_liquid_boundary_curve_depth(fill_units: float) -> float:
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
-	return _cached_liquid_floor_depth
+	# Internal separators use the full glass-foot rise, including both lower
+	# side transitions. The exposed top surface keeps its smaller meniscus.
+	return _cached_full_foot_boundary_depth
 
 
 func _get_liquid_boundary_curve_offset(
 	normalized_distance: float,
 	curve_depth: float
 ) -> float:
-	# Reuse the exact normalized inner-foot Bezier profile for every liquid
-	# boundary. The curve depth controls only its scale, not its shape.
-	if _cached_inner_foot_boundary_profile.size() < 2:
+	# Internal boundaries use the full-width lower-glass profile. The exposed
+	# top meniscus passes the shallower inner-floor depth and retains its cosine.
+	var use_full_foot_profile: bool = (
+		_cached_full_foot_boundary_profile.size() >= 2
+		and _cached_full_foot_boundary_depth > _cached_liquid_floor_depth + 0.001
+		and absf(curve_depth - _cached_full_foot_boundary_depth) <= 0.001
+	)
+	if not use_full_foot_profile:
 		var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
 		return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
 
 	var profile_position: float = (
 		clampf(normalized_distance, -1.0, 1.0) + 1.0
-	) * 0.5 * float(_cached_inner_foot_boundary_profile.size() - 1)
+	) * 0.5 * float(_cached_full_foot_boundary_profile.size() - 1)
 	var lower_index: int = clampi(
 		floori(profile_position),
 		0,
-		_cached_inner_foot_boundary_profile.size() - 1
+		_cached_full_foot_boundary_profile.size() - 1
 	)
 	var upper_index: int = mini(
 		lower_index + 1,
-		_cached_inner_foot_boundary_profile.size() - 1
+		_cached_full_foot_boundary_profile.size() - 1
 	)
 	var interpolation: float = profile_position - float(lower_index)
 	var profile_weight: float = lerpf(
-		_cached_inner_foot_boundary_profile[lower_index],
-		_cached_inner_foot_boundary_profile[upper_index],
+		_cached_full_foot_boundary_profile[lower_index],
+		_cached_full_foot_boundary_profile[upper_index],
 		interpolation
 	)
 	return curve_depth * profile_weight
