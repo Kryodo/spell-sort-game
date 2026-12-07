@@ -183,6 +183,8 @@ const LIQUID_BOUNDARY_SAMPLES := 96
 
 const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 
+const LIQUID_FLOOR_SAMPLES := 64
+
 
 # Optional experimental outlet-boundary taper (reference only).
 # It nudges internal colour interfaces toward the lower inner wall near the
