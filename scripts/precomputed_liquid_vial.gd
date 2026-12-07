@@ -29,6 +29,13 @@ const LIQUID_GLASS_CLEARANCE_PIXELS := 7.5
 # the original base reflection remains visible in this reserved area.
 const LIQUID_FOOT_GLASS_INSET_PIXELS := 14.0
 
+# Extend the bottom liquid boundary upward onto the straight body walls before
+# it follows the actual lower-foot contour. This gives the U profile room to
+# develop without squeezing its curved sections to meet the side-wall inset.
+const LIQUID_FOOT_EARLY_CURVE_EXTENSION := 14.0
+
+const LIQUID_FOOT_EXTENSION_SAMPLES := 12
+
 # Preserve the original shallow depth of the exposed top meniscus.
 const LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO := 0.85
 const LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO := 0.25
@@ -852,57 +859,86 @@ func _build_bottle_lower_foot_contour_points() -> PackedVector2Array:
 func _build_bottle_inner_floor_curve_points(
 	outer_foot_points: PackedVector2Array
 ) -> PackedVector2Array:
-	# Preserve the complete lower-foot contour, but match the chamber's existing
-	# side-wall clearance at both ends. Blend smoothly to the deeper foot inset
-	# across each lower transition so the curve does not pinch inward at the sides.
+	# Start the bottom liquid curve higher up the straight side walls. The
+	# extension transitions from the chamber's 7.5 px side clearance to the
+	# fixed 14-unit foot inset; the authored lower-foot curve itself always
+	# receives one constant inset so its U shape remains undistorted.
 	var inset_points := PackedVector2Array()
 	if outer_foot_points.size() < 2:
 		return inset_points
 
-	var left_transition_start_x: float = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4][0].x
-	var left_transition_end_x: float = BOTTLE_FLOOR_BEZIER_SEGMENT[0].x
-	var right_transition_start_x: float = BOTTLE_FLOOR_BEZIER_SEGMENT[3].x
-	var right_transition_end_x: float = BOTTLE_RIGHT_LOWER_WALL_BEZIER_SEGMENT[3].x
+	var extension_samples: int = LIQUID_FOOT_EXTENSION_SAMPLES
+	var left_foot_start: Vector2 = outer_foot_points[0]
+	var right_foot_end: Vector2 = outer_foot_points[outer_foot_points.size() - 1]
+	var extended_foot_points := PackedVector2Array()
 
-	for point_index in range(outer_foot_points.size()):
-		var outer_point: Vector2 = outer_foot_points[point_index]
+	# Extend upward along the straight left glass wall.
+	for extension_index in range(extension_samples + 1):
+		var extension_t: float = (
+			float(extension_index) / float(extension_samples)
+		)
+		extended_foot_points.append(Vector2(
+			left_foot_start.x,
+			left_foot_start.y - LIQUID_FOOT_EARLY_CURVE_EXTENSION * (1.0 - extension_t)
+		))
+
+	# Preserve every sample of the original complete artwork foot contour.
+	for point_index in range(1, outer_foot_points.size()):
+		extended_foot_points.append(outer_foot_points[point_index])
+
+	# Continue upward along the straight right glass wall.
+	for extension_index in range(1, extension_samples + 1):
+		var extension_t: float = (
+			float(extension_index) / float(extension_samples)
+		)
+		extended_foot_points.append(Vector2(
+			right_foot_end.x,
+			right_foot_end.y - LIQUID_FOOT_EARLY_CURVE_EXTENSION * extension_t
+		))
+
+	var left_extension_end_index: int = extension_samples
+	var right_extension_start_index: int = (
+		extended_foot_points.size() - extension_samples
+	)
+
+	for point_index in range(extended_foot_points.size()):
 		var previous_index: int = maxi(0, point_index - 1)
-		var next_index: int = mini(point_index + 1, outer_foot_points.size() - 1)
+		var next_index: int = mini(point_index + 1, extended_foot_points.size() - 1)
 		var tangent: Vector2 = (
-			outer_foot_points[next_index] - outer_foot_points[previous_index]
+			extended_foot_points[next_index] - extended_foot_points[previous_index]
 		)
 		if tangent.length_squared() <= 0.000001:
-			inset_points.append(outer_point)
+			inset_points.append(extended_foot_points[point_index])
 			continue
 
 		tangent = tangent.normalized()
-		# The contour runs from left to right, so this normal points inward.
+		# The contour runs left-to-right, so this normal points into the vial.
 		var inward_normal := Vector2(tangent.y, -tangent.x)
-		var foot_inset_weight: float = 1.0
-		if outer_point.x < left_transition_end_x:
-			var left_t: float = clampf(
-				(outer_point.x - left_transition_start_x)
-				/ maxf(0.001, left_transition_end_x - left_transition_start_x),
-				0.0,
-				1.0
+		var inset_weight: float = 1.0
+
+		# Blend the clearance only on the newly added straight-wall extensions.
+		# The original curved glass-foot samples remain at a fixed 14-unit inset.
+		if point_index <= left_extension_end_index:
+			var left_t: float = (
+				float(point_index) / float(extension_samples)
 			)
-			foot_inset_weight = left_t * left_t * (3.0 - 2.0 * left_t)
-		elif outer_point.x > right_transition_start_x:
-			var right_t: float = clampf(
-				(outer_point.x - right_transition_start_x)
-				/ maxf(0.001, right_transition_end_x - right_transition_start_x),
-				0.0,
-				1.0
+			inset_weight = left_t * left_t * (3.0 - 2.0 * left_t)
+		elif point_index >= right_extension_start_index:
+			var right_t: float = (
+				float(point_index - right_extension_start_index + 1)
+				/ float(extension_samples)
 			)
 			var right_smooth: float = right_t * right_t * (3.0 - 2.0 * right_t)
-			foot_inset_weight = 1.0 - right_smooth
+			inset_weight = 1.0 - right_smooth
 
 		var inset_distance: float = lerpf(
 			LIQUID_GLASS_CLEARANCE_PIXELS,
 			LIQUID_FOOT_GLASS_INSET_PIXELS,
-			foot_inset_weight
+			inset_weight
 		)
-		inset_points.append(outer_point + inward_normal * inset_distance)
+		inset_points.append(
+			extended_foot_points[point_index] + inward_normal * inset_distance
+		)
 
 	return inset_points
 
