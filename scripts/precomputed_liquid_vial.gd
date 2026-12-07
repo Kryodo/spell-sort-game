@@ -852,30 +852,57 @@ func _build_bottle_lower_foot_contour_points() -> PackedVector2Array:
 func _build_bottle_inner_floor_curve_points(
 	outer_foot_points: PackedVector2Array
 ) -> PackedVector2Array:
-	# Offset the complete lower contour toward the vessel interior. The same
-	# 14-unit foot clearance is applied along both side transitions and the
-	# central floor, rather than approximating the base with a shallow bowl.
+	# Preserve the complete lower-foot contour, but match the chamber's existing
+	# side-wall clearance at both ends. Blend smoothly to the deeper foot inset
+	# across each lower transition so the curve does not pinch inward at the sides.
 	var inset_points := PackedVector2Array()
 	if outer_foot_points.size() < 2:
 		return inset_points
 
+	var left_transition_start_x: float = BOTTLE_LEFT_WALL_BEZIER_SEGMENTS[4][0].x
+	var left_transition_end_x: float = BOTTLE_FLOOR_BEZIER_SEGMENT[0].x
+	var right_transition_start_x: float = BOTTLE_FLOOR_BEZIER_SEGMENT[3].x
+	var right_transition_end_x: float = BOTTLE_RIGHT_LOWER_WALL_BEZIER_SEGMENT[3].x
+
 	for point_index in range(outer_foot_points.size()):
+		var outer_point: Vector2 = outer_foot_points[point_index]
 		var previous_index: int = maxi(0, point_index - 1)
 		var next_index: int = mini(point_index + 1, outer_foot_points.size() - 1)
 		var tangent: Vector2 = (
 			outer_foot_points[next_index] - outer_foot_points[previous_index]
 		)
 		if tangent.length_squared() <= 0.000001:
-			inset_points.append(outer_foot_points[point_index])
+			inset_points.append(outer_point)
 			continue
 
 		tangent = tangent.normalized()
 		# The contour runs from left to right, so this normal points inward.
 		var inward_normal := Vector2(tangent.y, -tangent.x)
-		inset_points.append(
-			outer_foot_points[point_index]
-			+ inward_normal * LIQUID_FOOT_GLASS_INSET_PIXELS
+		var foot_inset_weight: float = 1.0
+		if outer_point.x < left_transition_end_x:
+			var left_t: float = clampf(
+				(outer_point.x - left_transition_start_x)
+				/ maxf(0.001, left_transition_end_x - left_transition_start_x),
+				0.0,
+				1.0
+			)
+			foot_inset_weight = left_t * left_t * (3.0 - 2.0 * left_t)
+		elif outer_point.x > right_transition_start_x:
+			var right_t: float = clampf(
+				(outer_point.x - right_transition_start_x)
+				/ maxf(0.001, right_transition_end_x - right_transition_start_x),
+				0.0,
+				1.0
+			)
+			var right_smooth: float = right_t * right_t * (3.0 - 2.0 * right_t)
+			foot_inset_weight = 1.0 - right_smooth
+
+		var inset_distance: float = lerpf(
+			LIQUID_GLASS_CLEARANCE_PIXELS,
+			LIQUID_FOOT_GLASS_INSET_PIXELS,
+			foot_inset_weight
 		)
+		inset_points.append(outer_point + inward_normal * inset_distance)
 
 	return inset_points
 
