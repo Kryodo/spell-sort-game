@@ -256,8 +256,6 @@ var _cached_liquid_bottom_y: float = 0.0
 
 var _cached_liquid_floor_depth: float = 0.0
 
-var _cached_internal_boundary_curve_depth: float = 0.0
-
 var _cached_liquid_tilt: float = 999.0
 
 var _pour_visual_weight: float = 0.0
@@ -2230,9 +2228,6 @@ func _build_liquid_chamber_polygon(
 			1.0
 		)
 
-	# Internal separators use the exact same depth as the bottom liquid edge.
-	_cached_internal_boundary_curve_depth = _cached_liquid_floor_depth
-
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES + 1):
 		var t: float = float(sample_index) / float(LIQUID_CHAMBER_SIDE_SAMPLES)
 		var y: float = lerpf(top_y, bottom_y, t)
@@ -2911,8 +2906,8 @@ func _get_gravity_boundary_offset(
 
 
 func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
-	# Internal colour interfaces reuse the vessel floor's curve depth. The
-	# full-capacity top remains the exposed ellipse, not another bowl.
+	# Every liquid boundary reuses the inner-foot curve profile and depth.
+	# The full-capacity top remains the exposed ellipse, not another bowl.
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
 	return _cached_liquid_floor_depth
