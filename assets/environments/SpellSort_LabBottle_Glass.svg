@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="365" viewBox="0 0 160 365">
   <defs>
-    <!-- One continuous reflected-light field: its shape comes from the bottle silhouette itself. -->
+    <!-- Gentle cylindrical shading; no bright centre stripe. -->
     <linearGradient id="glassBody" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#347aa3" stop-opacity=".22"/>
-      <stop offset=".035" stop-color="#6cc6ed" stop-opacity=".16"/>
-      <stop offset=".10" stop-color="#26527a" stop-opacity=".14"/>
-      <stop offset=".22" stop-color="#0c2442" stop-opacity=".07"/>
-      <stop offset=".34" stop-color="#6eaccd" stop-opacity=".055"/>
-      <stop offset=".42" stop-color="#c6edff" stop-opacity=".15"/>
-      <stop offset=".48" stop-color="#eefbff" stop-opacity=".24"/>
-      <stop offset=".55" stop-color="#c7efff" stop-opacity=".15"/>
-      <stop offset=".65" stop-color="#4c88ad" stop-opacity=".055"/>
-      <stop offset=".79" stop-color="#0c2442" stop-opacity=".065"/>
-      <stop offset=".90" stop-color="#2b5b82" stop-opacity=".12"/>
-      <stop offset=".965" stop-color="#6cc6ed" stop-opacity=".15"/>
-      <stop offset="1" stop-color="#347aa3" stop-opacity=".20"/>
+      <stop offset="0" stop-color="#3f83a8" stop-opacity=".20"/>
+      <stop offset=".18" stop-color="#173a62" stop-opacity=".11"/>
+      <stop offset=".50" stop-color="#08172e" stop-opacity=".035"/>
+      <stop offset=".82" stop-color="#173a62" stop-opacity=".085"/>
+      <stop offset="1" stop-color="#3f83a8" stop-opacity=".18"/>
+    </linearGradient>
+    <!-- A reflected softbox, offset to the right and faded across its curved panel. -->
+    <linearGradient id="softboxReflection" x1="65" y1="0" x2="124" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a9e3ff" stop-opacity="0"/>
+      <stop offset=".22" stop-color="#c6efff" stop-opacity=".055"/>
+      <stop offset=".48" stop-color="#effcff" stop-opacity=".17"/>
+      <stop offset=".72" stop-color="#e0f8ff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#9ad7f5" stop-opacity=".01"/>
     </linearGradient>
     <linearGradient id="edgeContour" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#6acfff" stop-opacity=".92"/>
@@ -38,6 +38,11 @@
   </defs>
 
   <path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 25 94 25 108 C25 150 25 270 25 320 C27 332 40 342 56 344 C68 348 92 348 104 344 C120 342 133 332 135 320 C135 270 135 150 135 108 C135 94 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z" fill="url(#glassBody)"/>
+
+  <g clip-path="url(#bottleClip)">
+    <!-- A compact, curved-corner softbox reflection on the right-front face. -->
+    <path d="M85 140 C87 133 93 130 101 132 L112 135 C120 137 124 144 121 152 L108 190 C105 198 99 202 91 200 L79 196 C72 194 69 187 72 179 Z" fill="url(#softboxReflection)"/>
+  </g>
 
   <path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 25 94 25 108 C25 150 25 270 25 320 C27 332 40 342 56 344 C68 348 92 348 104 344 C120 342 133 332 135 320 C135 270 135 150 135 108 C135 94 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z" fill="none" stroke="url(#edgeContour)" stroke-width="3.3" stroke-linejoin="round"/>
 
