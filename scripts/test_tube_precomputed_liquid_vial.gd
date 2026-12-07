@@ -12,33 +12,6 @@ const COMPLETION_AWAKEN_DURATION := 2.52
 const IDLE_SURFACE_ACTIVITY := 0.18
 const IDLE_STATE_EPSILON := 0.001
 
-const REAR_FOOT_REFRACTION_ART: Texture2D = preload(
-	"res://assets/environments/SpellSort_LabBottle_BaseRefraction.svg"
-)
-
-class RearFootRefractionLayer extends Control:
-	var _bottle: Control
-	var _art: Texture2D
-
-	func configure(bottle: Control, art: Texture2D) -> void:
-		_bottle = bottle
-		_art = art
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		z_index = 2
-		z_as_relative = true
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		queue_redraw()
-
-	func _draw() -> void:
-		if not is_instance_valid(_bottle) or _art == null:
-			return
-		if not bool(_bottle.get("_pour_refraction_visible")):
-			return
-		var vessel_rect: Rect2 = _bottle.call("_get_vessel_rect")
-		draw_texture_rect(_art, vessel_rect, false, Color.WHITE)
-
-
 class CompletionDustLayer extends Control:
 	const MOTE_COUNT := 42
 	const NECK_SWIRL_MOTE_COUNT := 16
@@ -428,7 +401,6 @@ var _completion_dust_front: Control
 
 var _liquid_mesh_layer: MeshInstance2D
 var _active_liquid_mesh_layer: MeshInstance2D
-var _rear_foot_refraction_layer: RearFootRefractionLayer
 var _liquid_mesh_material: ShaderMaterial
 const POUR_SURFACE_RELEASE_DURATION := 0.56
 var _pour_surface_active: bool = false
@@ -468,16 +440,11 @@ var _active_surface_solver_context: Dictionary = {}
 func _ready() -> void:
 	super._ready()
 
-	# Render the complete vector glass artwork above the liquid meshes, as the
-	# original renderer did. This preserves subtle Fresnel reflections over fill.
+	# Keep the bottle outline and mouth in front of the liquid. The artwork
+	# is intentionally reflection-free; only its structural glass edges remain.
 	if is_instance_valid(_artwork_layer):
 		_artwork_layer.z_index = 1
 		_artwork_layer.z_as_relative = true
-
-	_rear_foot_refraction_layer = RearFootRefractionLayer.new()
-	_rear_foot_refraction_layer.name = "RearFootRefractionOverlay"
-	_artwork_transform.add_child(_rear_foot_refraction_layer)
-	_rear_foot_refraction_layer.configure(self, REAR_FOOT_REFRACTION_ART)
 
 	_completion_dust_back = CompletionDustLayer.new()
 	_completion_dust_back.name = "CompletionDustBehindGlass"
@@ -526,21 +493,10 @@ func _on_vial_resized() -> void:
 	# Update it directly now that settled vials can sleep.
 	_update_liquid_mesh_transform()
 
-	if is_instance_valid(_rear_foot_refraction_layer):
-		_rear_foot_refraction_layer.queue_redraw()
-
 
 func _draw_glass_back(_rect: Rect2) -> void:
-	# The rear-foot Fresnel is now a front overlay, not a pass behind the liquid.
+	# Disable the inherited rear-foot refraction for this reflection-free vial.
 	pass
-
-
-func set_pour_refraction_visible(visible: bool) -> void:
-	if _pour_refraction_visible == visible:
-		return
-	_pour_refraction_visible = visible
-	if is_instance_valid(_rear_foot_refraction_layer):
-		_rear_foot_refraction_layer.queue_redraw()
 
 
 func _clear_precomputed_geometry_cache() -> void:
