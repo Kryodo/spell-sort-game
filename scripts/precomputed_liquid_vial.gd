@@ -2261,7 +2261,7 @@ func _build_liquid_chamber_polygon(
 	var left_foot_start: Vector2 = outer_foot_points[0]
 	var right_foot_end: Vector2 = outer_foot_points[outer_foot_points.size() - 1]
 	var foot_side_y: float = (left_foot_start.y + right_foot_end.y) * 0.5
-	var foot_centre_y: float = outer_foot_points[int(LIQUID_BOUNDARY_SAMPLES / 2)]
+	var foot_centre_y: float = outer_foot_points[int(LIQUID_BOUNDARY_SAMPLES / 2)].y
 	var full_foot_depth_art: float = maxf(0.001, foot_centre_y - foot_side_y)
 	_cached_full_foot_boundary_depth = (
 		full_foot_depth_art
