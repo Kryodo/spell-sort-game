@@ -185,6 +185,8 @@ const LIQUID_CHAMBER_SIDE_SAMPLES := 112
 
 const LIQUID_FLOOR_SAMPLES := 64
 
+const LIQUID_FOOT_CORNER_SAMPLES := 8
+
 # Optional experimental outlet-boundary taper (reference only).
 # It nudges internal colour interfaces toward the lower inner wall near the
 # mouth while pouring. The current layer-aware bottle tilt already gives each
@@ -853,9 +855,8 @@ func _build_bottle_inner_floor_curve_points(
 	outer_foot_points: PackedVector2Array
 ) -> PackedVector2Array:
 	# Keep one constant inward-normal inset across the complete authored
-	# lower-foot contour. Its shape is used to establish the bottom boundary's
-	# baseline and depth; the visible edge itself uses the shared separator
-	# half-plane/profile construction below.
+	# lower-foot contour. These points now form the chamber's actual lower
+	# boundary, with tangent-matched joins to the narrower sidewall inset.
 	var inset_points := PackedVector2Array()
 	if outer_foot_points.size() < 2:
 		return inset_points
@@ -2108,49 +2109,42 @@ func _same_liquid_colour(first: Color, second: Color) -> bool:
 
 
 
-func _build_liquid_foot_inset_clip_polygon(
-	rect: Rect2,
-	chamber_polygon: PackedVector2Array,
-	inner_floor_points: PackedVector2Array
+func _build_liquid_corner_bezier_points(
+	start_point: Vector2,
+	end_point: Vector2,
+	start_tangent: Vector2,
+	end_tangent: Vector2
 ) -> PackedVector2Array:
-	# Build the bottom edge exactly like an internal liquid separator: use the
-	# shared gravity half-plane, shared foot-profile curve and wall-contact
-	# tangent range. The inset contour supplies only the lower edge's baseline
-	# and vertical depth, preventing a second offset polyline from reshaping it.
-	if chamber_polygon.size() < 3 or inner_floor_points.size() < 2:
-		return PackedVector2Array()
+	# The sidewall and foot are parallel offsets of the same authored glass
+	# contour, but use different clearances. Bridge that small gap with a cubic
+	# whose endpoint handles follow the adjacent edges, so neither join kinks.
+	var corner_points := PackedVector2Array()
+	var chord_length: float = start_point.distance_to(end_point)
+	if chord_length <= 0.001:
+		return corner_points
 
-	var horizontal_scale: float = rect.size.x / BOTTLE_PROFILE_ART_WIDTH
-	var vertical_scale: float = rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
-	var floor_side_point := Vector2(
-		rect.position.x + inner_floor_points[0].x * horizontal_scale,
-		rect.position.y + inner_floor_points[0].y * vertical_scale
-	)
-	var frame: Dictionary = _get_liquid_gravity_frame(rect, 0.0)
-	var centre: Vector2 = frame["centre"]
-	var normal: Vector2 = frame["normal"]
-	var floor_boundary_offset: float = (floor_side_point - centre).dot(normal)
-	var tangent_range: Vector2 = _get_cached_boundary_tangent_range(
-		chamber_polygon,
-		frame,
-		0.0,
-		floor_boundary_offset
-	)
-	if tangent_range.y - tangent_range.x <= 1.0:
-		push_warning("Vial renderer: unable to resolve lower-foot wall contacts for the liquid floor.")
-		return PackedVector2Array()
+	var start_direction: Vector2 = start_tangent.normalized()
+	var end_direction: Vector2 = end_tangent.normalized()
+	if start_direction.length_squared() <= 0.0001:
+		start_direction = (end_point - start_point).normalized()
+	if end_direction.length_squared() <= 0.0001:
+		end_direction = (end_point - start_point).normalized()
 
-	return _build_gravity_half_plane(
-		rect,
-		frame,
-		floor_boundary_offset,
-		false,
-		_cached_liquid_floor_depth,
-		0.0,
-		0.0,
-		tangent_range
-	)
+	var handle_length: float = chord_length * 0.42
+	var control_one: Vector2 = start_point + start_direction * handle_length
+	var control_two: Vector2 = end_point - end_direction * handle_length
 
+	for sample_index in range(1, LIQUID_FOOT_CORNER_SAMPLES):
+		var t: float = float(sample_index) / float(LIQUID_FOOT_CORNER_SAMPLES)
+		var inverse_t: float = 1.0 - t
+		corner_points.append(
+			start_point * (inverse_t * inverse_t * inverse_t)
+			+ control_one * (3.0 * inverse_t * inverse_t * t)
+			+ control_two * (3.0 * inverse_t * t * t)
+			+ end_point * (t * t * t)
+		)
+
+	return corner_points
 
 
 func _offset_liquid_wall_profile(
@@ -2195,36 +2189,39 @@ func _build_liquid_chamber_polygon(
 	var polygon := PackedVector2Array()
 	var left_wall := PackedVector2Array()
 	var right_wall := PackedVector2Array()
-	# One continuous chamber follows the actual inner glass from mouth to base.
-	# The coordinated layer partition, not a neck mask, controls colour placement.
-	var top_y: float = rect.position.y + rect.size.y * top_ratio
-	var bottom_y: float = rect.position.y + rect.size.y * _window_bottom_ratio
-	# Sample the complete outer foot once, then derive the inset chamber
-	# floor and separator profile from the exact same source contour.
+	# Build the chamber as one continuous outline. The straight sidewalls keep
+	# their 7.5 px inward-normal inset; the lower foot uses its own 14 px inset.
+	# Two tangent-matched cubic joins connect those offsets without a second
+	# polygon intersection at the bottom.
 	var outer_foot_points: PackedVector2Array = _build_bottle_lower_foot_contour_points()
 	var inner_floor_points: PackedVector2Array = _build_bottle_inner_floor_curve_points(
 		outer_foot_points
 	)
-	var inset_floor_start: Vector2 = inner_floor_points[0]
+	if inner_floor_points.size() < 2:
+		push_warning("Vial renderer: unable to build the inset lower-foot contour.")
+		return PackedVector2Array()
+
+	var left_floor_start: Vector2 = inner_floor_points[0]
+	var right_floor_end: Vector2 = inner_floor_points[inner_floor_points.size() - 1]
 	var deepest_floor_y: float = -INF
 	for inner_floor_point in inner_floor_points:
 		deepest_floor_y = maxf(deepest_floor_y, inner_floor_point.y)
+
+	var floor_baseline_art: float = (
+		left_floor_start.y + right_floor_end.y
+	) * 0.5
+	var vertical_scale: float = rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
+	var horizontal_scale: float = rect.size.x / BOTTLE_PROFILE_ART_WIDTH
 	_cached_liquid_bottom_y = (
-		rect.position.y
-		+ inset_floor_start.y * rect.size.y / BOTTLE_PROFILE_ART_HEIGHT
-	)
-	var inner_floor_depth_art: float = maxf(
-		0.001,
-		deepest_floor_y - inset_floor_start.y
+		rect.position.y + floor_baseline_art * vertical_scale
 	)
 	_cached_liquid_floor_depth = (
-		inner_floor_depth_art
-		* rect.size.y
-		/ BOTTLE_PROFILE_ART_HEIGHT
+		maxf(0.001, deepest_floor_y - floor_baseline_art)
+		* vertical_scale
 	)
 
 	# Keep the exposed top meniscus on its original shallow central-floor
-	# depth. Only the bottom chamber edge adopts the complete inset contour.
+	# depth. Only the static bottom edge adopts the complete inset contour.
 	var outer_floor_start: Vector2 = _get_bottle_floor_curve_point(0.0)
 	var outer_floor_centre: Vector2 = _get_bottle_floor_curve_point(0.5)
 	var authored_floor_rise: float = maxf(
@@ -2234,22 +2231,17 @@ func _build_liquid_chamber_polygon(
 	_cached_liquid_surface_curve_depth = (
 		authored_floor_rise
 		* LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO
-		* rect.size.y
-		/ BOTTLE_PROFILE_ART_HEIGHT
+		* vertical_scale
 	)
 
-	# Build the separator profile from the same complete lower bottle outline
-	# that generated the inset bottom edge, keeping all three sections aligned.
+	# Internal separators retain the previously approved profile from the
+	# complete outer lower-glass contour; this edit does not reshape them.
 	var left_foot_start: Vector2 = outer_foot_points[0]
 	var right_foot_end: Vector2 = outer_foot_points[outer_foot_points.size() - 1]
 	var foot_side_y: float = (left_foot_start.y + right_foot_end.y) * 0.5
 	var foot_centre_y: float = outer_foot_points[int(LIQUID_BOUNDARY_SAMPLES / 2)].y
 	var full_foot_depth_art: float = maxf(0.001, foot_centre_y - foot_side_y)
-	_cached_full_foot_boundary_depth = (
-		full_foot_depth_art
-		* rect.size.y
-		/ BOTTLE_PROFILE_ART_HEIGHT
-	)
+	_cached_full_foot_boundary_depth = full_foot_depth_art * vertical_scale
 	_cached_full_foot_boundary_profile.resize(LIQUID_BOUNDARY_SAMPLES + 1)
 	for profile_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
 		var profile_point: Vector2 = outer_foot_points[profile_index]
@@ -2259,9 +2251,15 @@ func _build_liquid_chamber_polygon(
 			1.0
 		)
 
+	# End the straight-wall samples at the height of the inset foot endpoints.
+	# This leaves only the clearance difference to bridge, instead of carrying
+	# the sidewalls down into the outer glass foot and clipping them afterward.
+	var wall_end_y_art: float = minf(left_floor_start.y, right_floor_end.y)
+	var top_y: float = rect.position.y + rect.size.y * top_ratio
+	var wall_end_y: float = rect.position.y + wall_end_y_art * vertical_scale
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES + 1):
 		var t: float = float(sample_index) / float(LIQUID_CHAMBER_SIDE_SAMPLES)
-		var y: float = lerpf(top_y, bottom_y, t)
+		var y: float = lerpf(top_y, wall_end_y, t)
 		var y_ratio: float = clampf(
 			(y - rect.position.y) / rect.size.y,
 			top_ratio,
@@ -2273,9 +2271,6 @@ func _build_liquid_chamber_polygon(
 		left_wall.append(Vector2(left_x, y))
 		right_wall.append(Vector2(right_x, y))
 
-	# Offset each sampled wall independently along its local inward normal.
-	# A vertical wall therefore receives an exact horizontal shift, while the
-	# shoulders and lower side transitions follow their own tangent direction.
 	left_wall = _offset_liquid_wall_profile(
 		left_wall,
 		LIQUID_GLASS_CLEARANCE_PIXELS,
@@ -2287,56 +2282,66 @@ func _build_liquid_chamber_polygon(
 		false
 	)
 
+	if left_wall.size() < 2 or right_wall.size() < 2:
+		push_warning("Vial renderer: unable to build the inset chamber sidewalls.")
+		return PackedVector2Array()
+
+	var inner_floor_local_points := PackedVector2Array()
+	for floor_point in inner_floor_points:
+		inner_floor_local_points.append(Vector2(
+			rect.position.x + floor_point.x * horizontal_scale,
+			rect.position.y + floor_point.y * vertical_scale
+		))
+
+	# Follow the left wall downward, round into the inset foot, and then follow
+	# the mirrored join back up the right wall. Each join is C1-continuous at
+	# both endpoints; the centre of the U remains the exact 14 px inset curve.
 	for point in left_wall:
 		polygon.append(point)
 
-	# Continue around the exact authored bottle-floor Bezier instead of
-	# generating an unrelated sine bowl between the wall endpoints.
-	for sample_index in range(1, LIQUID_FLOOR_SAMPLES + 1):
-		var floor_t: float = float(sample_index) / float(LIQUID_FLOOR_SAMPLES)
-		var floor_point: Vector2 = _get_bottle_floor_curve_point(floor_t)
-		polygon.append(Vector2(
-			rect.position.x + rect.size.x * floor_point.x / BOTTLE_PROFILE_ART_WIDTH,
-			rect.position.y + rect.size.y * floor_point.y / BOTTLE_PROFILE_ART_HEIGHT
-		))
+	var left_wall_end_index: int = left_wall.size() - 1
+	var left_wall_tangent: Vector2 = (
+		left_wall[left_wall_end_index] - left_wall[left_wall_end_index - 1]
+	)
+	var left_floor_tangent: Vector2 = (
+		inner_floor_local_points[1] - inner_floor_local_points[0]
+	)
+	polygon.append_array(_build_liquid_corner_bezier_points(
+		left_wall[left_wall_end_index],
+		inner_floor_local_points[0],
+		left_wall_tangent,
+		left_floor_tangent
+	))
 
-	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES - 1, -1, -1):
+	for point in inner_floor_local_points:
+		polygon.append(point)
+
+	var right_floor_end_index: int = inner_floor_local_points.size() - 1
+	var right_wall_end_index: int = right_wall.size() - 1
+	var right_floor_tangent: Vector2 = (
+		inner_floor_local_points[right_floor_end_index]
+		- inner_floor_local_points[right_floor_end_index - 1]
+	)
+	var right_wall_tangent: Vector2 = (
+		right_wall[right_wall_end_index - 1]
+		- right_wall[right_wall_end_index]
+	)
+	polygon.append_array(_build_liquid_corner_bezier_points(
+		inner_floor_local_points[right_floor_end_index],
+		right_wall[right_wall_end_index],
+		right_floor_tangent,
+		right_wall_tangent
+	))
+
+	for sample_index in range(right_wall.size() - 1, -1, -1):
 		polygon.append(right_wall[sample_index])
 
-	# The chamber boundary is already inset by the explicit wall offsets above.
-	# Sanitize its sampled outline without running a whole-polygon erosion pass.
 	var safe_polygon: PackedVector2Array = _sanitize_liquid_polygon(polygon)
 	if safe_polygon.size() < 8:
-		push_warning("Vial renderer: unable to build the inward-offset liquid chamber.")
+		push_warning("Vial renderer: unable to build the continuous inset liquid chamber.")
 		return PackedVector2Array()
 
-	var foot_clip_polygon: PackedVector2Array = _build_liquid_foot_inset_clip_polygon(
-		rect,
-		safe_polygon,
-		inner_floor_points
-	)
-	if foot_clip_polygon.size() >= 4:
-		var foot_clipped_polygons: Array = Geometry2D.intersect_polygons(
-			safe_polygon,
-			foot_clip_polygon
-		)
-		var foot_safe_polygon := PackedVector2Array()
-		var foot_greatest_area: float = 0.0
-		for foot_value in foot_clipped_polygons:
-			var foot_candidate: PackedVector2Array = _sanitize_liquid_polygon(foot_value)
-			if foot_candidate.size() < 8:
-				continue
-			var foot_candidate_area: float = _polygon_area(foot_candidate)
-			if foot_candidate_area > foot_greatest_area:
-				foot_greatest_area = foot_candidate_area
-				foot_safe_polygon = foot_candidate
-		if not foot_safe_polygon.is_empty():
-			return foot_safe_polygon
-		push_warning("Vial renderer: bottom-foot inset clipping failed; retaining the wall-inset chamber.")
-	else:
-		push_warning("Vial renderer: bottom-foot inset boundary could not be built; retaining the wall-inset chamber.")
 	return safe_polygon
-
 
 
 func _get_pour_boundary_sample_distance(
@@ -2946,7 +2951,7 @@ func _get_gravity_boundary_offset(
 
 func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
 	# Keep the exposed top meniscus on its original shallow central-floor curve.
-	# The bottommost chamber edge is clipped by the separate inset foot contour.
+	# The bottommost chamber edge is already part of the inset chamber outline.
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
 	return _cached_liquid_surface_curve_depth
@@ -2968,8 +2973,9 @@ func _get_liquid_boundary_curve_offset(
 	normalized_distance: float,
 	curve_depth: float
 ) -> float:
-	# Internal separators and the bottom floor reuse the same complete
-	# lower-glass profile. The exposed top meniscus retains its separate cosine.
+	# Internal separators reuse the complete lower-glass profile. The bottom
+	# boundary is now the actual inset chamber contour, while the exposed top
+	# meniscus retains its separate cosine profile.
 	var internal_foot_curve_depth: float = (
 		_cached_full_foot_boundary_depth
 		* LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO
@@ -2978,15 +2984,10 @@ func _get_liquid_boundary_curve_offset(
 		internal_foot_curve_depth > 0.001
 		and absf(curve_depth - internal_foot_curve_depth) <= 0.001
 	)
-	var is_bottom_foot_depth: bool = (
-		_cached_liquid_floor_depth > 0.001
-		and absf(curve_depth - _cached_liquid_floor_depth) <= 0.001
-	)
-	var use_full_foot_profile: bool = (
-		_cached_full_foot_boundary_profile.size() >= 2
-		and (is_internal_separator_depth or is_bottom_foot_depth)
-	)
-	if not use_full_foot_profile:
+	if (
+		not is_internal_separator_depth
+		or _cached_full_foot_boundary_profile.size() < 2
+	):
 		var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
 		return curve_depth * maxf(0.0, cos(normalized_position * PI * 0.5))
 
@@ -3009,7 +3010,6 @@ func _get_liquid_boundary_curve_offset(
 		interpolation
 	)
 	return curve_depth * profile_weight
-
 
 
 func _get_cached_boundary_tangent_range(
