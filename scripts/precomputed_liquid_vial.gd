@@ -2766,7 +2766,6 @@ func _get_reference_liquid_area(
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
 	var normal: Vector2 = frame["normal"]
-	var tangent_span: float = float(frame["tangent_span"])
 	var bottom_y: float = _cached_liquid_bottom_y
 	var top_y: float = rect.position.y + rect.size.y * _window_top_ratio
 	var effective_bottom_y: float = bottom_y + _cached_liquid_floor_depth
@@ -2782,10 +2781,13 @@ func _get_reference_liquid_area(
 		max_x = maxf(max_x, point.x)
 
 	# Extend just beyond the chamber so the half-plane's closing edges cannot
-	# intersect it. The curve is still evaluated from the exact same formula.
+	# intersect it. Normalize the foot profile to the actual chamber contacts,
+	# matching the gravity-frame boundary used by the visible liquid bands.
 	const HORIZONTAL_MARGIN := 8.0
 	var left_x: float = min_x - HORIZONTAL_MARGIN
 	var right_x: float = max_x + HORIZONTAL_MARGIN
+	var chamber_midpoint_x: float = (min_x + max_x) * 0.5
+	var chamber_half_span: float = maxf(1.0, (max_x - min_x) * 0.5)
 	var boundary := PackedVector2Array()
 	for sample_index in range(REFERENCE_AREA_CURVE_SAMPLES + 1):
 		var tangent_distance: float = lerpf(
@@ -2793,7 +2795,9 @@ func _get_reference_liquid_area(
 			right_x - centre.x,
 			float(sample_index) / float(REFERENCE_AREA_CURVE_SAMPLES)
 		)
-		var normalized_distance: float = tangent_distance / tangent_span
+		var normalized_distance: float = (
+			centre.x + tangent_distance - chamber_midpoint_x
+		) / chamber_half_span
 		var curve: float = _get_liquid_boundary_curve_offset(
 			normalized_distance,
 			curve_depth
