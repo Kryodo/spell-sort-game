@@ -874,12 +874,12 @@ func _build_bottle_inner_floor_curve_points(
 
 	# Extend upward along the straight left glass wall.
 	for extension_index in range(extension_samples + 1):
-		var extension_t: float = (
+		var left_extension_t: float = (
 			float(extension_index) / float(extension_samples)
 		)
 		extended_foot_points.append(Vector2(
 			left_foot_start.x,
-			left_foot_start.y - LIQUID_FOOT_EARLY_CURVE_EXTENSION * (1.0 - extension_t)
+			left_foot_start.y - LIQUID_FOOT_EARLY_CURVE_EXTENSION * (1.0 - left_extension_t)
 		))
 
 	# Preserve every sample of the original complete artwork foot contour.
@@ -888,12 +888,12 @@ func _build_bottle_inner_floor_curve_points(
 
 	# Continue upward along the straight right glass wall.
 	for extension_index in range(1, extension_samples + 1):
-		var extension_t: float = (
+		var right_extension_t: float = (
 			float(extension_index) / float(extension_samples)
 		)
 		extended_foot_points.append(Vector2(
 			right_foot_end.x,
-			right_foot_end.y - LIQUID_FOOT_EARLY_CURVE_EXTENSION * extension_t
+			right_foot_end.y - LIQUID_FOOT_EARLY_CURVE_EXTENSION * right_extension_t
 		))
 
 	var left_extension_end_index: int = extension_samples
