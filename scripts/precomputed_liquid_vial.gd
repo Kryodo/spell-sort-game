@@ -2194,7 +2194,8 @@ func _build_liquid_foot_inset_clip_polygon(
 		_cached_liquid_floor_depth,
 		0.0,
 		0.0,
-		tangent_range
+		tangent_range,
+		true
 	)
 
 
@@ -2492,7 +2493,8 @@ func _build_gravity_half_plane(
 	curve_depth: float,
 	pour_channel_weight: float = 0.0,
 	pour_wall_clearance: float = 0.0,
-	boundary_tangent_range: Vector2 = Vector2.ZERO
+	boundary_tangent_range: Vector2 = Vector2.ZERO,
+	sample_within_tangent_range: bool = false
 ) -> PackedVector2Array:
 	var centre: Vector2 = frame["centre"]
 	var tangent: Vector2 = frame["tangent"]
@@ -2500,13 +2502,28 @@ func _build_gravity_half_plane(
 	var tangent_span: float = float(frame["tangent_span"])
 	var margin: float = maxf(rect.size.length() * 2.5, 120.0)
 	var boundary := PackedVector2Array()
+	var use_contact_range_for_sampling: bool = (
+		sample_within_tangent_range
+		and boundary_tangent_range.y - boundary_tangent_range.x > 1.0
+	)
 
 	for sample_index in range(LIQUID_BOUNDARY_SAMPLES + 1):
-		var tangent_distance: float = _get_pour_boundary_sample_distance(
-			rect,
-			frame,
-			sample_index
+		var sample_ratio: float = (
+			float(sample_index) / float(LIQUID_BOUNDARY_SAMPLES)
 		)
+		var tangent_distance: float
+		if use_contact_range_for_sampling:
+			tangent_distance = lerpf(
+				boundary_tangent_range.x,
+				boundary_tangent_range.y,
+				sample_ratio
+			)
+		else:
+			tangent_distance = _get_pour_boundary_sample_distance(
+				rect,
+				frame,
+				sample_index
+			)
 		var normalized_distance: float = tangent_distance / tangent_span
 		if boundary_tangent_range.y - boundary_tangent_range.x > 1.0:
 			var contact_midpoint: float = (
