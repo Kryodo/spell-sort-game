@@ -34,6 +34,8 @@ const LIQUID_FOOT_GLASS_INSET_PIXELS := 14.0
 const LIQUID_INNER_FLOOR_CURVE_DEPTH_RATIO := 0.85
 const LIQUID_INNER_FLOOR_HANDLE_RATIO := 0.34
 
+const LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO := 0.25
+
 const LIQUID_BAND_OVERLAP_PIXELS := 1.2
 
 const GLASS_OVERLAY_PATHS: Array[String] = [
@@ -2973,9 +2975,12 @@ func _get_liquid_boundary_curve_depth(fill_units: float) -> float:
 func _get_internal_liquid_boundary_curve_depth(fill_units: float) -> float:
 	if fill_units >= float(CAPACITY) - 0.0001:
 		return 0.0
-	# Internal separators use the full glass-foot rise, including both lower
-	# side transitions. The exposed top surface keeps its smaller meniscus.
-	return _cached_full_foot_boundary_depth
+	# Reuse the full lower-glass contour shape, but keep its depth restrained
+	# so internal separators do not inherit the entire glass-foot drop.
+	return (
+		_cached_full_foot_boundary_depth
+		* LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO
+	)
 
 
 func _get_liquid_boundary_curve_offset(
@@ -2984,10 +2989,14 @@ func _get_liquid_boundary_curve_offset(
 ) -> float:
 	# Internal boundaries use the full-width lower-glass profile. The exposed
 	# top meniscus passes the shallower inner-floor depth and retains its cosine.
+	var internal_foot_curve_depth: float = (
+		_cached_full_foot_boundary_depth
+		* LIQUID_INTERNAL_BOUNDARY_CURVE_DEPTH_RATIO
+	)
 	var use_full_foot_profile: bool = (
 		_cached_full_foot_boundary_profile.size() >= 2
-		and _cached_full_foot_boundary_depth > _cached_liquid_floor_depth + 0.001
-		and absf(curve_depth - _cached_full_foot_boundary_depth) <= 0.001
+		and internal_foot_curve_depth > 0.001
+		and absf(curve_depth - internal_foot_curve_depth) <= 0.001
 	)
 	if not use_full_foot_profile:
 		var normalized_position: float = clampf(absf(normalized_distance), 0.0, 1.0)
