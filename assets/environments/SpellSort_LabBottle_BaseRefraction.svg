@@ -1,20 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="365" viewBox="0 0 160 365">
   <defs>
-    <linearGradient id="rearRimGlow" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#6fbce6" stop-opacity="0"/>
-      <stop offset=".34" stop-color="#76c9ef" stop-opacity=".16"/>
-      <stop offset=".72" stop-color="#b3edff" stop-opacity=".25"/>
-      <stop offset="1" stop-color="#6fbce6" stop-opacity=".10"/>
+    <linearGradient id="rearFootGlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5caedb" stop-opacity=".04"/>
+      <stop offset=".36" stop-color="#72c8ed" stop-opacity=".17"/>
+      <stop offset=".68" stop-color="#b6ecff" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#75c6e8" stop-opacity=".10"/>
     </linearGradient>
-    <linearGradient id="rearRimLine" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#79c9ec" stop-opacity="0"/>
-      <stop offset=".22" stop-color="#91dfff" stop-opacity=".36"/>
-      <stop offset=".50" stop-color="#e8fbff" stop-opacity=".44"/>
-      <stop offset=".78" stop-color="#91dfff" stop-opacity=".36"/>
-      <stop offset="1" stop-color="#79c9ec" stop-opacity="0"/>
+    <linearGradient id="rearFootLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8ad8fa" stop-opacity="0"/>
+      <stop offset=".18" stop-color="#9be2ff" stop-opacity=".50"/>
+      <stop offset=".50" stop-color="#e5faff" stop-opacity=".82"/>
+      <stop offset=".82" stop-color="#9be2ff" stop-opacity=".50"/>
+      <stop offset="1" stop-color="#8ad8fa" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <!-- Rear rim is offset just below the true inset fill contour, within the reserved glass-foot gap. -->
-  <path d="M38.5 319 C44 326 50 330 58 333 C66 336 73 338 80 338 C87 338 94 336 102 333 C110 330 116 326 121.5 319 C117 334 108 340 97 342 C86 344 74 344 63 342 C52 340 43 334 38.5 319 Z" fill="url(#rearRimGlow)" opacity=".84"/>
-  <path d="M40 321 C46 328 53 332 63 335 C73 338 87 338 97 335 C107 332 114 328 120 321" fill="none" stroke="url(#rearRimLine)" stroke-width="1.55" stroke-linecap="round"/>
+
+  <!-- Rear-facing Fresnel band: this sits below the 14 px inset liquid floor, inside the glass foot. -->
+  <path d="M41 328 C50 334 64 337 80 337 C96 337 110 334 119 328 L123 332 C113 339 98 343 80 343 C62 343 47 339 37 332 Z" fill="url(#rearFootGlow)" opacity=".92"/>
+
+  <!-- A distinct but narrow rear rim-light follows the same U profile. -->
+  <path d="M39.3 330 C48 337 63 340 80 340 C97 340 112 337 120.7 330" fill="none" stroke="url(#rearFootLine)" stroke-width="1.75" stroke-linecap="round"/>
 </svg>
