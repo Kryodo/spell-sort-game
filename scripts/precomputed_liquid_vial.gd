@@ -20,9 +20,10 @@ const LIQUID_SURFACE_COLUMNS := 64
 
 const LIQUID_WALL_INSET_PIXELS := 4.5
 
-# Additional side-only clearance for the precomputed chamber. It tapers to
-# zero at the lower wall-to-foot transition so the bottom contour is untouched.
-const LIQUID_SIDE_WALL_INSET_EXTRA_PIXELS := 1.5
+# One predictable inward-normal clearance for both sampled side walls.
+# 7.5 px preserves the previous 6 px polygon inset plus 1.5 px side inset
+# through the straight body, without applying two separate adjustments.
+const LIQUID_GLASS_CLEARANCE_PIXELS := 7.5
 
 # Keep a narrow glass-foot strip between the liquid and the outer base;
 # the original base reflection remains visible in this reserved area.
@@ -167,8 +168,6 @@ const CENTRE_SEED_SEARCH_RATIO := 0.12
 const LIQUID_SURFACE_SAMPLES := 48
 
 const LIQUID_SIDE_SAMPLES := 32
-
-const LIQUID_GLASS_CLEARANCE_PIXELS := 6.0
 
 const LIQUID_LAYER_REVEAL_MIN_AMOUNT := 0.04
 
@@ -2140,6 +2139,41 @@ func _build_liquid_foot_inset_clip_polygon(rect: Rect2) -> PackedVector2Array:
 
 
 
+func _offset_liquid_wall_profile(
+	wall_points: PackedVector2Array,
+	inset_pixels: float,
+	is_left_wall: bool
+) -> PackedVector2Array:
+	var offset_points := PackedVector2Array()
+	var point_count: int = wall_points.size()
+	if point_count < 2:
+		return wall_points
+
+	for point_index in range(point_count):
+		var previous_index: int = maxi(0, point_index - 1)
+		var next_index: int = mini(point_index + 1, point_count - 1)
+		var tangent: Vector2 = (
+			wall_points[next_index] - wall_points[previous_index]
+		)
+		if tangent.length_squared() <= 0.000001:
+			offset_points.append(wall_points[point_index])
+			continue
+
+		tangent = tangent.normalized()
+		var inward_normal: Vector2
+		if is_left_wall:
+			inward_normal = Vector2(tangent.y, -tangent.x)
+		else:
+			inward_normal = Vector2(-tangent.y, tangent.x)
+
+		offset_points.append(
+			wall_points[point_index] + inward_normal * inset_pixels
+		)
+
+	return offset_points
+
+
+
 func _build_liquid_chamber_polygon(
 	rect: Rect2,
 	top_ratio: float = BOTTLE_BODY_TOP_RATIO
@@ -2193,18 +2227,24 @@ func _build_liquid_chamber_polygon(
 			_window_bottom_ratio
 		)
 		var bounds: Vector2 = _window_bounds_at(y_ratio)
-		var lower_transition_weight: float = 1.0 - smoothstep(0.90, 1.0, t)
-		var side_inset: float = (
-			LIQUID_SIDE_WALL_INSET_EXTRA_PIXELS * lower_transition_weight
-		)
-		var left_x: float = (
-			rect.position.x + rect.size.x * bounds.x + side_inset
-		)
-		var right_x: float = (
-			rect.position.x + rect.size.x * bounds.y - side_inset
-		)
+		var left_x: float = rect.position.x + rect.size.x * bounds.x
+		var right_x: float = rect.position.x + rect.size.x * bounds.y
 		left_wall.append(Vector2(left_x, y))
 		right_wall.append(Vector2(right_x, y))
+
+	# Offset each sampled wall independently along its local inward normal.
+	# A vertical wall therefore receives an exact horizontal shift, while the
+	# shoulders and lower side transitions follow their own tangent direction.
+	left_wall = _offset_liquid_wall_profile(
+		left_wall,
+		LIQUID_GLASS_CLEARANCE_PIXELS,
+		true
+	)
+	right_wall = _offset_liquid_wall_profile(
+		right_wall,
+		LIQUID_GLASS_CLEARANCE_PIXELS,
+		false
+	)
 
 	for point in left_wall:
 		polygon.append(point)
@@ -2222,26 +2262,11 @@ func _build_liquid_chamber_polygon(
 	for sample_index in range(LIQUID_CHAMBER_SIDE_SAMPLES - 1, -1, -1):
 		polygon.append(right_wall[sample_index])
 
-	# Erode the measured glass contour by the line's inward half-width plus
-	# the desired 2-3 px clear-glass gap. This safe polygon is shared by every
-	# liquid body, surface ellipse, highlight and pour connector.
-	var inset_polygons: Array[PackedVector2Array] = Geometry2D.offset_polygon(
-		polygon,
-		-LIQUID_GLASS_CLEARANCE_PIXELS,
-		Geometry2D.JOIN_ROUND
-	)
-	var safe_polygon := PackedVector2Array()
-	var greatest_area: float = 0.0
-	for inset_value in inset_polygons:
-		var inset_candidate: PackedVector2Array = _sanitize_liquid_polygon(inset_value)
-		if inset_candidate.size() < 8:
-			continue
-		var candidate_area: float = _polygon_area(inset_candidate)
-		if candidate_area > greatest_area:
-			greatest_area = candidate_area
-			safe_polygon = inset_candidate
-	if safe_polygon.is_empty():
-		push_warning("Vial renderer: unable to build the inset liquid-safe chamber.")
+	# The chamber boundary is already inset by the explicit wall offsets above.
+	# Sanitize its sampled outline without running a whole-polygon erosion pass.
+	var safe_polygon: PackedVector2Array = _sanitize_liquid_polygon(polygon)
+	if safe_polygon.size() < 8:
+		push_warning("Vial renderer: unable to build the inward-offset liquid chamber.")
 		return PackedVector2Array()
 
 	var foot_clip_polygon: PackedVector2Array = _build_liquid_foot_inset_clip_polygon(rect)
