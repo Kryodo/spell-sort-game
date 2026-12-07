@@ -122,7 +122,7 @@ const BOTTLE_PROFILE_BOTTOM_Y := 344.0
 const BOTTLE_LEFT_WALL_BEZIER_SEGMENTS := [
 	[Vector2(59.0, 20.0), Vector2(59.0, 32.0), Vector2(58.0, 47.0), Vector2(58.0, 56.0)],
 	[Vector2(58.0, 56.0), Vector2(58.0, 65.0), Vector2(55.0, 71.0), Vector2(48.0, 78.0)],
-	[Vector2(48.0, 78.0), Vector2(38.0, 85.0), Vector2(28.0, 89.0), Vector2(25.0, 92.0)],
+	[Vector2(48.0, 78.0), Vector2(41.0, 85.0), Vector2(25.0, 87.0), Vector2(25.0, 92.0)],
 	[Vector2(25.0, 92.0), Vector2(25.0, 150.0), Vector2(25.0, 270.0), Vector2(25.0, 320.0)],
 	[Vector2(25.0, 320.0), Vector2(27.0, 332.0), Vector2(40.0, 342.0), Vector2(56.0, 344.0)]
 ]
