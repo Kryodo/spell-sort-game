@@ -1,64 +1,93 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="365" viewBox="0 0 160 365">
-  <defs>
-    <linearGradient id="glassBody" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#397ba2" stop-opacity=".15"/>
-      <stop offset=".20" stop-color="#173a60" stop-opacity=".055"/>
-      <stop offset=".50" stop-color="#08172e" stop-opacity=".018"/>
-      <stop offset=".80" stop-color="#173a60" stop-opacity=".05"/>
-      <stop offset="1" stop-color="#397ba2" stop-opacity=".14"/>
-    </linearGradient>
-    <linearGradient id="frontSoftbox" x1="0" y1="0" x2=".18" y2="1">
-      <stop offset="0" stop-color="#c5edff" stop-opacity=".025"/>
-      <stop offset=".22" stop-color="#e1f7ff" stop-opacity=".22"/>
-      <stop offset=".46" stop-color="#f4fcff" stop-opacity=".32"/>
-      <stop offset=".72" stop-color="#d7f3ff" stop-opacity=".17"/>
-      <stop offset="1" stop-color="#a4d8f0" stop-opacity=".018"/>
-    </linearGradient>
-    <linearGradient id="sideReturn" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#8ddcff" stop-opacity=".11"/>
-      <stop offset=".48" stop-color="#8ddcff" stop-opacity=".04"/>
-      <stop offset="1" stop-color="#8ddcff" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="edgeContour" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#6acfff" stop-opacity=".92"/>
-      <stop offset=".18" stop-color="#478ed0" stop-opacity=".68"/>
-      <stop offset=".50" stop-color="#183d6b" stop-opacity=".22"/>
-      <stop offset=".82" stop-color="#4e9bd7" stop-opacity=".65"/>
-      <stop offset="1" stop-color="#a0e9ff" stop-opacity=".88"/>
-    </linearGradient>
-    <linearGradient id="rimGlass" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#92e2ff" stop-opacity=".88"/>
-      <stop offset=".30" stop-color="#377cb6" stop-opacity=".72"/>
-      <stop offset=".62" stop-color="#0c2448" stop-opacity=".95"/>
-      <stop offset="1" stop-color="#5caee3" stop-opacity=".78"/>
-    </linearGradient>
-    <linearGradient id="rimGlint" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#77d7ff" stop-opacity=".10"/>
-      <stop offset=".22" stop-color="#c1f3ff" stop-opacity=".94"/>
-      <stop offset=".66" stop-color="#76cfff" stop-opacity=".52"/>
-      <stop offset="1" stop-color="#3983c1" stop-opacity=".12"/>
-    </linearGradient>
-    <clipPath id="bottleClip">
-      <path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 27 96 27 110 C27 150 27 270 27 316 C29 328 38 339 50 344 C63 349 97 349 110 344 C122 339 131 328 133 316 C133 270 133 150 133 110 C133 96 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z"/>
-    </clipPath>
-  </defs>
+<defs>
+ <linearGradient id="glassTint" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#4ca3ce" stop-opacity=".16"/>
+  <stop offset=".14" stop-color="#16416a" stop-opacity=".09"/>
+  <stop offset=".48" stop-color="#07162b" stop-opacity=".02"/>
+  <stop offset=".86" stop-color="#153d65" stop-opacity=".075"/>
+  <stop offset="1" stop-color="#55acd4" stop-opacity=".15"/>
+ </linearGradient>
+ <linearGradient id="leftBand" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#80d0ee" stop-opacity=".01"/>
+  <stop offset=".22" stop-color="#aee8fb" stop-opacity=".27"/>
+  <stop offset=".48" stop-color="#f0fcff" stop-opacity=".52"/>
+  <stop offset=".76" stop-color="#b5ecfc" stop-opacity=".30"/>
+  <stop offset="1" stop-color="#70bfe2" stop-opacity=".01"/>
+ </linearGradient>
+ <linearGradient id="rightBand" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#70bfe2" stop-opacity=".01"/>
+  <stop offset=".25" stop-color="#a6e2f8" stop-opacity=".14"/>
+  <stop offset=".52" stop-color="#e4f8ff" stop-opacity=".30"/>
+  <stop offset=".80" stop-color="#a6e2f8" stop-opacity=".16"/>
+  <stop offset="1" stop-color="#70bfe2" stop-opacity=".005"/>
+ </linearGradient>
+ <linearGradient id="shoulderBand" x1="0" y1="0" x2="1" y2=".3">
+  <stop offset="0" stop-color="#d8f6ff" stop-opacity=".36"/>
+  <stop offset=".55" stop-color="#9edcf4" stop-opacity=".20"/>
+  <stop offset="1" stop-color="#6bb6dc" stop-opacity=".01"/>
+ </linearGradient>
+ <linearGradient id="edgeContour" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#6acfff" stop-opacity=".92"/>
+  <stop offset=".18" stop-color="#478ed0" stop-opacity=".68"/>
+  <stop offset=".50" stop-color="#183d6b" stop-opacity=".22"/>
+  <stop offset=".82" stop-color="#4e9bd7" stop-opacity=".65"/>
+  <stop offset="1" stop-color="#a0e9ff" stop-opacity=".88"/>
+ </linearGradient>
+ <linearGradient id="rimGlass" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#92e2ff" stop-opacity=".88"/>
+  <stop offset=".30" stop-color="#377cb6" stop-opacity=".72"/>
+  <stop offset=".62" stop-color="#0c2448" stop-opacity=".95"/>
+  <stop offset="1" stop-color="#5caee3" stop-opacity=".78"/>
+ </linearGradient>
+ <linearGradient id="rimGlint" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#77d7ff" stop-opacity=".10"/>
+  <stop offset=".22" stop-color="#c1f3ff" stop-opacity=".94"/>
+  <stop offset=".66" stop-color="#76cfff" stop-opacity=".52"/>
+  <stop offset="1" stop-color="#3983c1" stop-opacity=".12"/>
+ </linearGradient>
+ <clipPath id="bottleClip">
+  <path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 27 96 27 110 C27 150 27 270 27 316 C29 328 38 339 50 344 C63 349 97 349 110 344 C122 339 131 328 133 316 C133 270 133 150 133 110 C133 96 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z"/>
+ </clipPath>
+</defs>
 
-  <path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 25 94 25 108 C25 150 25 270 25 320 C27 332 40 342 56 344 C68 348 92 348 104 344 C120 342 133 332 135 320 C135 270 135 150 135 108 C135 94 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z" fill="url(#glassBody)"/>
+<!-- Low-opacity volume tint darkens the curved sides but leaves the liquid readable. -->
+<path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 25 94 25 108 C25 150 25 270 25 320 C27 332 40 342 56 344 C68 348 92 348 104 344 C120 342 133 332 135 320 C135 270 135 150 135 108 C135 94 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z" fill="url(#glassTint)"/>
 
-  <g clip-path="url(#bottleClip)">
-    <!-- One broad reflected studio window, angled across the right-front glass face. -->
-    <path d="M78 112 C81 103 89 99 98 102 L115 108 C123 111 127 120 123 130 L105 190 C101 201 93 206 83 202 L68 196 C60 192 57 184 61 174 L76 127 C77 121 78 116 78 112 Z" fill="url(#frontSoftbox)"/>
+<g clip-path="url(#bottleClip)">
+ <!-- Primary front-left reflection: diffuse outer glow, shaped light band and fine specular core. -->
+ <path d="M52 86 C56 101 55 121 52 145 C49 174 49 205 52 235 C55 266 61 295 71 319"
+   fill="none" stroke="#76c6e8" stroke-opacity=".15" stroke-width="18" stroke-linecap="round"/>
+ <path d="M52 86 C56 101 55 121 52 145 C49 174 49 205 52 235 C55 266 61 295 71 319"
+   fill="none" stroke="url(#leftBand)" stroke-width="10.5" stroke-linecap="round"/>
+ <path d="M52 116 C51 139 48 167 48 190 M50 219 C52 247 58 275 65 296"
+   fill="none" stroke="#f1fbff" stroke-opacity=".30" stroke-width="1.25" stroke-linecap="round"/>
 
-    <!-- Very soft wall returns blend into the edge lighting and slightly veil the liquid at its sides. -->
-    <path d="M28 119 C29 104 33 94 39 88 C35 108 33 133 33 164 L33 286 C33 307 37 322 44 333 C35 326 30 314 28 297 C26 250 26 160 28 119 Z" fill="url(#sideReturn)" opacity=".30"/>
-    <path d="M132 119 C131 104 127 94 121 88 C125 108 127 133 127 164 L127 286 C127 307 123 322 116 333 C125 326 130 314 132 297 C134 250 134 160 132 119 Z" fill="url(#sideReturn)" opacity=".22"/>
-  </g>
+ <!-- Secondary cool return on the opposite face is deliberately less intense. -->
+ <path d="M110 89 C117 105 120 126 118 151 C116 179 112 206 112 233 C112 262 110 289 104 313"
+   fill="none" stroke="#5aa8d2" stroke-opacity=".075" stroke-width="11" stroke-linecap="round"/>
+ <path d="M110 89 C117 105 120 126 118 151 C116 179 112 206 112 233 C112 262 110 289 104 313"
+   fill="none" stroke="url(#rightBand)" stroke-width="5.2" stroke-linecap="round"/>
+ <path d="M116 143 C119 170 117 198 114 222"
+   fill="none" stroke="#d7f4ff" stroke-opacity=".14" stroke-width=".95" stroke-linecap="round"/>
 
-  <path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 25 94 25 108 C25 150 25 270 25 320 C27 332 40 342 56 344 C68 348 92 348 104 344 C120 342 133 332 135 320 C135 270 135 150 135 108 C135 94 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z" fill="none" stroke="url(#edgeContour)" stroke-width="3.3" stroke-linejoin="round"/>
+ <!-- The shoulder catches connect naturally to the long body reflections. -->
+ <path d="M60 59 C58 70 55 79 52 87"
+   fill="none" stroke="url(#shoulderBand)" stroke-width="4.6" stroke-linecap="round"/>
+ <path d="M100 59 C102 70 106 79 110 88"
+   fill="none" stroke="url(#shoulderBand)" stroke-width="2.8" stroke-linecap="round" opacity=".58"/>
 
-  <path d="M52 23 C52 16 62 12 80 12 C98 12 108 16 108 23 C108 31 98 35 80 35 C62 35 52 31 52 23 Z" fill="url(#rimGlass)" stroke="#82d8ff" stroke-opacity=".75" stroke-width="1.5"/>
-  <ellipse cx="80" cy="23" rx="21.4" ry="6.2" fill="#061329" stroke="#6fc7f5" stroke-opacity=".72" stroke-width="1.15"/>
-  <ellipse cx="80" cy="22.5" rx="17.3" ry="3.7" fill="#020817" stroke="#163b68" stroke-opacity=".85" stroke-width=".8"/>
-  <path d="M54 23 C55 17 64 14.5 80 14.5 C96 14.5 105 17 106 23" fill="none" stroke="url(#rimGlint)" stroke-width="2.0" stroke-linecap="round"/>
-  <path d="M56 28 C65 34 95 34 104 28" fill="none" stroke="#4d9dd7" stroke-opacity=".70" stroke-width="1.1" stroke-linecap="round"/>
+ <!-- Narrow neck reflections, separate on each side and never forming a ring. -->
+ <path d="M60.5 35 C60.5 45 60.5 55 60 63"
+   fill="none" stroke="#d8f6ff" stroke-opacity=".25" stroke-width="1.2" stroke-linecap="round"/>
+ <path d="M99.5 35 C99.5 45 99.5 55 100 63"
+   fill="none" stroke="#a9def7" stroke-opacity=".16" stroke-width="1.0" stroke-linecap="round"/>
+</g>
+
+<!-- The crisp silhouette, mouth and rolled rim stay on top of the reflections. -->
+<path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 25 94 25 108 C25 150 25 270 25 320 C27 332 40 342 56 344 C68 348 92 348 104 344 C120 342 133 332 135 320 C135 270 135 150 135 108 C135 94 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z" fill="none" stroke="url(#edgeContour)" stroke-width="3.3" stroke-linejoin="round"/>
+<path d="M52 23 C52 16 62 12 80 12 C98 12 108 16 108 23 C108 31 98 35 80 35 C62 35 52 31 52 23 Z" fill="url(#rimGlass)" stroke="#82d8ff" stroke-opacity=".75" stroke-width="1.5"/>
+<ellipse cx="80" cy="23" rx="21.4" ry="6.2" fill="#061329" stroke="#6fc7f5" stroke-opacity=".72" stroke-width="1.15"/>
+<ellipse cx="80" cy="22.5" rx="17.3" ry="3.7" fill="#020817" stroke="#163b68" stroke-opacity=".85" stroke-width=".8"/>
+<path d="M54 23 C55 17 64 14.5 80 14.5 C96 14.5 105 17 106 23" fill="none" stroke="url(#rimGlint)" stroke-width="2.0" stroke-linecap="round"/>
+<path d="M56 28 C65 34 95 34 104 28" fill="none" stroke="#4d9dd7" stroke-opacity=".70" stroke-width="1.1" stroke-linecap="round"/>
 </svg>
