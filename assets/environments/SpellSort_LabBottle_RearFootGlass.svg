@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="365" viewBox="0 0 160 365">
+  <defs>
+    <linearGradient id="rearFootVolume" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#173e68" stop-opacity=".035"/>
+      <stop offset=".28" stop-color="#4c9acb" stop-opacity=".13"/>
+      <stop offset=".62" stop-color="#b8edff" stop-opacity=".23"/>
+      <stop offset=".86" stop-color="#5c9cc5" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#214d78" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="rearRim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#71c9ef" stop-opacity=".015"/>
+      <stop offset=".17" stop-color="#9cdef8" stop-opacity=".26"/>
+      <stop offset=".50" stop-color="#e1faff" stop-opacity=".60"/>
+      <stop offset=".83" stop-color="#9cdef8" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#71c9ef" stop-opacity=".015"/>
+    </linearGradient>
+    <linearGradient id="footDepthLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#244e78" stop-opacity="0"/>
+      <stop offset=".2" stop-color="#14365c" stop-opacity=".10"/>
+      <stop offset=".50" stop-color="#0b2548" stop-opacity=".22"/>
+      <stop offset=".8" stop-color="#14365c" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#244e78" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="frontFootGlint" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a8e5ff" stop-opacity="0"/>
+      <stop offset=".52" stop-color="#d9f7ff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#a8e5ff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Broad but shallow optical volume inside the new 14 px inset foot. -->
+  <path d="M34 320 C43 329 57 334 72 337 C77 338 83 338 88 337 C103 334 117 329 126 320 C123 334 112 342 97 346 C87 348 73 348 63 346 C48 342 37 334 34 320 Z" fill="url(#rearFootVolume)"/>
+  <!-- Rear inner rim follows the real lower-foot U contour. -->
+  <path d="M36 322 C46 331 61 336 80 337 C99 336 114 331 124 322" fill="none" stroke="url(#rearRim)" stroke-width="2.0" stroke-linecap="round"/>
+  <!-- Darker optical return separates the rear surface from the front glass thickness. -->
+  <path d="M43 330 C53 338 66 342 80 343 C94 342 107 338 117 330" fill="none" stroke="url(#footDepthLine)" stroke-width="1.35" stroke-linecap="round"/>
+  <!-- Fine, low-strength front-facing edge highlight. -->
+  <path d="M48 337 C58 344 69 347 80 347 C91 347 102 344 112 337" fill="none" stroke="url(#frontFootGlint)" stroke-width="1.0" stroke-linecap="round" opacity=".34"/>
+</svg>
