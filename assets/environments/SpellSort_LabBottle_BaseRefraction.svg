@@ -1,33 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="365" viewBox="0 0 160 365">
   <defs>
-    <linearGradient id="rearFootVolume" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#173e68" stop-opacity=".025"/>
-      <stop offset=".44" stop-color="#4c9acb" stop-opacity=".095"/>
-      <stop offset=".78" stop-color="#a8dff5" stop-opacity=".12"/>
-      <stop offset="1" stop-color="#214d78" stop-opacity=".045"/>
+    <linearGradient id="frontFootVolume" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#173e68" stop-opacity=".008"/>
+      <stop offset=".52" stop-color="#4c9acb" stop-opacity=".055"/>
+      <stop offset=".84" stop-color="#a8dff5" stop-opacity=".075"/>
+      <stop offset="1" stop-color="#214d78" stop-opacity=".025"/>
     </linearGradient>
-    <linearGradient id="rearRimGlow" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#83c9e9" stop-opacity=".035"/>
-      <stop offset=".52" stop-color="#c2effc" stop-opacity=".26"/>
-      <stop offset="1" stop-color="#7dbbd9" stop-opacity=".045"/>
-    </linearGradient>
-    <linearGradient id="rearRim" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#71c9ef" stop-opacity=".02"/>
-      <stop offset=".20" stop-color="#9cdef8" stop-opacity=".23"/>
-      <stop offset=".50" stop-color="#d9f5fc" stop-opacity=".42"/>
-      <stop offset=".80" stop-color="#9cdef8" stop-opacity=".23"/>
-      <stop offset="1" stop-color="#71c9ef" stop-opacity=".02"/>
-    </linearGradient>
-    <linearGradient id="footDepthLine" x1="0" y1="0" x2="1" y2="0">
+    <linearGradient id="frontFootShadow" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#244e78" stop-opacity="0"/>
-      <stop offset=".24" stop-color="#14365c" stop-opacity=".10"/>
-      <stop offset=".50" stop-color="#0b2548" stop-opacity=".16"/>
-      <stop offset=".76" stop-color="#14365c" stop-opacity=".10"/>
+      <stop offset=".22" stop-color="#14365c" stop-opacity=".08"/>
+      <stop offset=".50" stop-color="#0b2548" stop-opacity=".13"/>
+      <stop offset=".78" stop-color="#14365c" stop-opacity=".08"/>
       <stop offset="1" stop-color="#244e78" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="frontFootGlint" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#a8e5ff" stop-opacity="0"/>
-      <stop offset=".5" stop-color="#d9f7ff" stop-opacity=".12"/>
+      <stop offset=".5" stop-color="#d9f7ff" stop-opacity=".10"/>
       <stop offset="1" stop-color="#a8e5ff" stop-opacity="0"/>
     </linearGradient>
     <clipPath id="footClip">
@@ -36,17 +24,9 @@
   </defs>
 
   <g clip-path="url(#footClip)">
-    <!-- Restrained blue volume gives the heavy base thickness without a cloudy white patch. -->
-    <path d="M34 318 C41 330 55 338 70 341 C77 343 83 343 90 341 C105 338 119 330 126 318 C123 331 112 341 98 345 C87 348 73 348 62 345 C48 341 37 331 34 318 Z" fill="url(#rearFootVolume)"/>
-
-    <!-- Soft rear-facing refraction sits just inside the upper/back edge of the glass foot. -->
-    <path d="M37 320 C45 329 59 334 72 336 C77 337 83 337 88 336 C101 334 115 329 123 320" fill="none" stroke="url(#rearRimGlow)" stroke-width="4.8" stroke-linecap="round"/>
-    <path d="M37 320 C46 329 60 334 72 335.5 C77 336.5 83 336.5 88 335.5 C100 334 114 329 123 320" fill="none" stroke="url(#rearRim)" stroke-width="1.65" stroke-linecap="round"/>
-
-    <!-- A quiet dark return separates the rear refraction from the front-facing foot. -->
-    <path d="M44 328 C54 335 67 338.5 80 339 C93 338.5 106 335 116 328" fill="none" stroke="url(#footDepthLine)" stroke-width="1.15" stroke-linecap="round"/>
-
-    <!-- Fine front lip catchlight follows the actual lower glass curve. -->
-    <path d="M55 341 C64 344.5 72 346 80 346 C88 346 96 344.5 105 341" fill="none" stroke="url(#frontFootGlint)" stroke-width=".9" stroke-linecap="round"/>
+    <!-- This is deliberately only the lower/front-facing foot: it sits beneath the liquid. -->
+    <path d="M38 337 C47 344 62 348 80 348 C98 348 113 344 122 337 C116 345 104 350 91 352 C84 353 76 353 69 352 C56 350 44 345 38 337 Z" fill="url(#frontFootVolume)"/>
+    <path d="M44 340 C55 346 68 348 80 348 C92 348 105 346 116 340" fill="none" stroke="url(#frontFootShadow)" stroke-width="1.0" stroke-linecap="round"/>
+    <path d="M55 344 C64 347 72 348 80 348 C88 348 96 347 105 344" fill="none" stroke="url(#frontFootGlint)" stroke-width=".85" stroke-linecap="round"/>
   </g>
 </svg>
