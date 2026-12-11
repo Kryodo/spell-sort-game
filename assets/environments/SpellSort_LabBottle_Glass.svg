@@ -7,33 +7,25 @@
       <stop offset=".82" stop-color="#4e9bd7" stop-opacity=".65"/>
       <stop offset="1" stop-color="#a0e9ff" stop-opacity=".88"/>
     </linearGradient>
-    <linearGradient id="leftSideHalo" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#78c9ee" stop-opacity="0"/>
-      <stop offset=".28" stop-color="#83d3f1" stop-opacity=".10"/>
-      <stop offset=".55" stop-color="#c4f0ff" stop-opacity=".16"/>
-      <stop offset=".82" stop-color="#78c9ee" stop-opacity=".10"/>
-      <stop offset="1" stop-color="#397dad" stop-opacity="0"/>
+    <linearGradient id="rightPlaneGlow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#75c9ed" stop-opacity="0"/>
+      <stop offset=".20" stop-color="#8299aa" stop-opacity=".045"/>
+      <stop offset=".48" stop-color="#9baebc" stop-opacity=".13"/>
+      <stop offset=".70" stop-color="#b0c0cb" stop-opacity=".15"/>
+      <stop offset=".90" stop-color="#91a8b8" stop-opacity=".075"/>
+      <stop offset="1" stop-color="#77c7ec" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="leftSideCore" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#8ad8f5" stop-opacity="0"/>
-      <stop offset=".32" stop-color="#a7e7fa" stop-opacity=".17"/>
-      <stop offset=".56" stop-color="#e4faff" stop-opacity=".46"/>
-      <stop offset=".78" stop-color="#b6ecfb" stop-opacity=".30"/>
-      <stop offset="1" stop-color="#5ca9d5" stop-opacity="0"/>
+    <linearGradient id="rightPlaneCore" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a8e7fa" stop-opacity="0"/>
+      <stop offset=".38" stop-color="#b5cbd8" stop-opacity=".028"/>
+      <stop offset=".68" stop-color="#d0e0e9" stop-opacity=".075"/>
+      <stop offset=".90" stop-color="#b4ccd9" stop-opacity=".028"/>
+      <stop offset="1" stop-color="#a8e7fa" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="rightSideHalo" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#397dad" stop-opacity="0"/>
-      <stop offset=".28" stop-color="#78c9ee" stop-opacity=".025"/>
-      <stop offset=".58" stop-color="#bcecff" stop-opacity=".07"/>
-      <stop offset=".82" stop-color="#83d3f1" stop-opacity=".025"/>
-      <stop offset="1" stop-color="#78c9ee" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="rightSideCore" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#8ad8f5" stop-opacity="0"/>
-      <stop offset=".35" stop-color="#a7e7fa" stop-opacity=".10"/>
-      <stop offset=".58" stop-color="#dff8ff" stop-opacity=".16"/>
-      <stop offset=".82" stop-color="#b6ecfb" stop-opacity=".11"/>
-      <stop offset="1" stop-color="#5ca9d5" stop-opacity="0"/>
+    <linearGradient id="neckCatch" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a8e9ff" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#dff8ff" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#a8e9ff" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="mouthGlass" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#8bdfff" stop-opacity=".78"/>
@@ -53,24 +45,25 @@
   </defs>
 
   <g clip-path="url(#bottleClip)">
-    <!-- Main reflection stays on the front-left curved plane, clear of the liquid edge. -->
-    <path d="M50 82 C43 91 40 104 39 120 C37 161 37 252 40 282 C42 303 48 321 59 333 C54 328 51 318 49 299 C46 267 46 171 47 128 C48 108 49 93 50 82 Z" fill="url(#leftSideHalo)"/>
-    <path d="M49 85 C44.5 95 43 109 42.5 125 C41.5 162 41.5 253 43.5 281 C45 300 50 315 57 325 C53 319 51 309 49 292 C47.5 260 47 165 47.5 127 C48 109 48.5 95 49 85 Z" fill="url(#leftSideCore)"/>
+    <!-- One broad, continuous front-right reflection follows the shoulder into the curved side plane. -->
+    <path d="M91 80
+      C107 86 120 101 126 121
+      C131 142 131 180 131 219
+      C131 261 128 298 118 325
+      C113 339 105 347 94 352
+      C101 341 105 326 107 307
+      C110 280 110 250 110 219
+      C110 180 109 147 104 126
+      C100 106 95 90 91 80 Z"
+      fill="url(#rightPlaneGlow)"/>
+    <path d="M101 90 C112 101 119 117 122 137 C125 164 125 205 124 244 C123 278 119 307 111 329"
+      fill="none" stroke="url(#rightPlaneCore)" stroke-width="3.5" stroke-linecap="round"/>
 
-    <!-- Opposing front-right reflection is narrower and noticeably quieter. -->
-    <path d="M111 85 C117 93 120 106 121 122 C122 162 122 250 119.5 282 C117.5 302 112 319 103 331 C108 325 112 314 114 297 C117 266 117 171 115.5 129 C115 109 113 95 111 85 Z" fill="url(#rightSideHalo)"/>
-    <path d="M111 88 C114.5 98 116 110 116.5 126 C117.6 165 117.6 250 115.5 279 C114 297 110 312 104 325 C109 317 112 305 113.3 289 C115 259 115 168 114 130 C113.5 112 112.5 98 111 88 Z" fill="url(#rightSideCore)"/>
-
-    <!-- Shoulder reflections flow continuously into each side band. -->
-    <path d="M60 58 C59 68 55 77 49 84" fill="none" stroke="#bcefff" stroke-opacity=".30" stroke-width="1.25" stroke-linecap="round"/>
-    <path d="M100 58 C101 68 105 77 111 84" fill="none" stroke="#a5dff8" stroke-opacity=".18" stroke-width="1.0" stroke-linecap="round"/>
-
-    <!-- Neck catches remain vertical and separate; there is no cross-neck band. -->
-    <path d="M60.5 34 C60.5 43 60.5 53 60 61" fill="none" stroke="#c9f3ff" stroke-opacity=".25" stroke-width="1.0" stroke-linecap="round"/>
-    <path d="M99.5 34 C99.5 43 99.5 53 100 61" fill="none" stroke="#91d2f2" stroke-opacity=".16" stroke-width=".9" stroke-linecap="round"/>
+    <!-- A restrained neck catch; the shoulder remains part of the continuous body reflection. -->
+    <path d="M59.5 34 C59.5 43 59.5 53 59 61" fill="none" stroke="url(#neckCatch)" stroke-width="1.0" stroke-linecap="round" opacity=".45"/>
   </g>
 
-  <!-- Clear side margins and the exact bottle outline are preserved. -->
+  <!-- Preserve the validated hand-authored bottle silhouette. -->
   <path d="M59 20 C59 32 58 47 58 56 C58 65 55 71 48 78 C39 86 25 94 25 108 C25 150 25 270 25 320 C27 332 40 342 56 344 C68 348 92 348 104 344 C120 342 133 332 135 320 C135 270 135 150 135 108 C135 94 121 86 112 78 C105 71 102 65 102 56 C102 47 101 32 101 20 Z" fill="none" stroke="url(#edgeContour)" stroke-width="3.3" stroke-linejoin="round"/>
 
   <path d="M52 23 C52 16 62 12 80 12 C98 12 108 16 108 23 C108 31 98 35 80 35 C62 35 52 31 52 23 Z" fill="url(#mouthGlass)" stroke="#7dcdf0" stroke-opacity=".66" stroke-width="1.3"/>
