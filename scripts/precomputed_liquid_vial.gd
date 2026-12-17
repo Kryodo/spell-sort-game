@@ -219,6 +219,7 @@ const LIQUID_SURFACE_EXTENT_SAMPLES := 192
 var vial_art: Texture2D = DEFAULT_VIAL_ART
 
 var _debug_no_bottle_reflections: bool = false
+var _experimental_full_vial_art_active: bool = false
 
 var _window_profile := PackedVector3Array()
 
@@ -1040,6 +1041,8 @@ func _draw_glass_back(rect: Rect2) -> void:
 
 
 func _draw_glass_front(rect: Rect2) -> void:
+	if _experimental_full_vial_art_active:
+		return
 	var left_edge := PackedVector2Array()
 	var right_edge := PackedVector2Array()
 	var left_reflection := PackedVector2Array()
@@ -1544,6 +1547,30 @@ func set_pouring_visual_weight(weight: float) -> void:
 	_pour_visual_weight = next_weight
 	_invalidate_liquid_geometry()
 
+
+
+func set_experimental_full_vial_art(texture: Texture2D) -> void:
+	if texture == null:
+		push_warning("Vial renderer: experimental full artwork cannot be null.")
+		return
+
+	# The supplied PNG contains the complete bottle, including its own
+	# reflections and mouth. Suppress the old procedural glass passes.
+	_experimental_full_vial_art_active = true
+	_debug_no_bottle_reflections = true
+	_pour_refraction_visible = false
+	set_vial_art(texture)
+
+	# Render the translucent full-bottle image above the liquid meshes.
+	# Its alpha channel preserves liquid visibility through the glass.
+	if is_instance_valid(_artwork_transform):
+		_artwork_transform.z_index = 1
+		_artwork_transform.z_as_relative = true
+	if is_instance_valid(_artwork_layer):
+		_artwork_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if is_instance_valid(_base_refraction_layer):
+		_base_refraction_layer.visible = false
+	queue_redraw()
 
 
 func set_debug_no_bottle_reflections(enabled: bool) -> void:
