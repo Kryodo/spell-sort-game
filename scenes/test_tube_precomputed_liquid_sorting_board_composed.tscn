@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/precomputed_sorting_board_no_reflections.gd" id="1_board"]
+[ext_resource type="Texture2D" path="res://assets/environments/SpellSort_LabBottle_Gemini_Test.png" id="2_gemini_test"]
 
 [node name="TestTubePrecomputedLiquidSortingBoardComposed" type="Control"]
 layout_mode = 3
@@ -12,3 +13,4 @@ grow_vertical = 2
 script = ExtResource("1_board")
 launch_track = "B"
 debug_no_bottle_reflections = false
+experimental_full_vial_art = ExtResource("2_gemini_test")
