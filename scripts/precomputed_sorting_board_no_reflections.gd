@@ -174,6 +174,7 @@ const TRACK_B_LEVELS := [
 @export_range(0, 9, 1) var launch_level: int = 0
 
 @export var debug_no_bottle_reflections: bool = false
+@export var experimental_full_vial_art: Texture2D
 
 var current_track := "A"
 
@@ -1538,9 +1539,11 @@ func _add_minimal_vial(
 		PALETTE,
 		vial_contents
 	)
-	if debug_no_bottle_reflections:
-		vial.call("set_debug_no_bottle_reflections", true)
 	add_child(vial)
+	if experimental_full_vial_art != null:
+		vial.call("set_experimental_full_vial_art", experimental_full_vial_art)
+	elif debug_no_bottle_reflections:
+		vial.call("set_debug_no_bottle_reflections", true)
 	bottle_nodes.append(vial)
 	slot_positions.append(position_value)
 
